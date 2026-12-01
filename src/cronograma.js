@@ -66,7 +66,7 @@ const MARCA_FRUSTRADA = " ";
 // Execucao realizada: espaco de largura zero no fim (invisivel); a regra RIGHT(celula;1)=UNICHAR(8203)
 // deixa a letra verde e em negrito.
 const MARCA_REALIZADA = "​";
-// Conclusao realizada mas com outro dia programado depois = concluiu parcialmente: sufixo U+200C
+// Execucao parcial (< 90% do planejado, ou conclusao com outro dia programado depois): sufixo U+200C
 // (tambem invisivel) -> letra ambar via RIGHT(celula;1)=UNICHAR(8204).
 const MARCA_PARCIAL = "‌";
 
@@ -95,18 +95,23 @@ function paraNumero(v) {
 }
 
 // Resultado de uma linha de programacao (criterio do planejamento):
-//   MOTIVO DA NAO CONCLUSAO preenchido -> FRUSTRADA (qualquer dia);
-//   sem motivo, dia ate D-1 (data < hoje): REALIZADO PLANEJADO (R$) > 0 -> REALIZADA, senao FRUSTRADA;
-//   sem motivo, hoje ou futuro -> PENDENTE (realizado ainda nao vale).
-function resultadoExecucao(realizado, motivo, data, hoje) {
-  if (!vazio(chave(motivo))) return "FRUSTRADA";
-  if (data === null || data === undefined || data >= hoje) return "PENDENTE";
-  return paraNumero(realizado) > 0 ? "REALIZADA" : "FRUSTRADA";
+//   dia ate D-1 (data < hoje), pelo REALIZADO PLANEJADO (R$) x PLANEJADO R$:
+//     realizado 0 -> FRUSTRADA; realizado < 90% do planejado -> PARCIAL; >= 90% -> REALIZADA
+//     (planejado vazio/0 com realizado > 0 -> REALIZADA);
+//   hoje ou futuro: MOTIVO DA NAO CONCLUSAO preenchido -> FRUSTRADA, senao PENDENTE.
+const LIMIAR_REALIZADA = 0.9;
+function resultadoExecucao(realizado, motivo, data, hoje, planejado) {
+  if (data === null || data === undefined || data >= hoje) return vazio(chave(motivo)) ? "PENDENTE" : "FRUSTRADA";
+  const r = paraNumero(realizado);
+  if (r <= 0) return "FRUSTRADA";
+  const p = paraNumero(planejado);
+  return p > 0 && r < LIMIAR_REALIZADA * p ? "PARCIAL" : "REALIZADA";
 }
 
 // Linhas das abas de plano -> Map TRABALHO -> { conclusao, ultima, polidrill, polidrillData,
 // primeiraExec, dias: Map(data -> { cod, frustrada, realizada, parcial }) }.
-// parcial = dia de CONCLUSAO (cod C) realizado, mas com outro dia programado depois na obra.
+// parcial = execucao PARCIAL (< 90% do planejado) ou dia de CONCLUSAO (cod C) realizado mas com outro
+// dia programado depois na obra.
 // planos = [{ rows, idx: {reprog, data, equipe, trabalho, etapa, realizado, motivo}, polidrill }]
 // Dia com varias linhas (equipes): frustrado so se TODAS frustraram; realizado se ALGUMA realizou;
 // codigo = etapa mais avancada.
@@ -124,13 +129,15 @@ function indexarPlanos(planos, etapasConclusao, hoje) {
       if (valida) {
         if (!e.dias) e.dias = new Map();
         const cod = codigoEtapa(r[p.idx.etapa], p.polidrill);
-        const res = resultadoExecucao(r[p.idx.realizado], r[p.idx.motivo], data, hoje);
-        if (res === "REALIZADA") e.primeiraExec = e.primeiraExec === null ? data : Math.min(e.primeiraExec, data);
+        const res = resultadoExecucao(r[p.idx.realizado], r[p.idx.motivo], data, hoje, r[p.idx.planejado]);
+        if (res === "REALIZADA" || res === "PARCIAL") e.primeiraExec = e.primeiraExec === null ? data : Math.min(e.primeiraExec, data);
         const ant = e.dias.get(data);
         const melhor = !ant || PRIORIDADE_ETAPA.indexOf(cod) < PRIORIDADE_ETAPA.indexOf(ant.cod) ? cod : ant.cod;
         const frustrada = (ant ? ant.frustrada : true) && res === "FRUSTRADA";
+        // Varias equipes no dia: vale o melhor resultado (realizada > parcial > frustrada).
         const realizada = (ant ? ant.realizada : false) || res === "REALIZADA";
-        e.dias.set(data, { cod: melhor, frustrada, realizada });
+        const parcialExec = (ant ? ant.parcialExec : false) || res === "PARCIAL";
+        e.dias.set(data, { cod: melhor, frustrada, realizada, parcialExec });
         e.ultima = e.ultima === null ? data : Math.max(e.ultima, data);
         if (p.polidrill) e.polidrillData = e.polidrillData === null ? data : Math.max(e.polidrillData, data);
         if (etapas.has(normEtapa(r[p.idx.etapa])))
@@ -142,7 +149,8 @@ function indexarPlanos(planos, etapasConclusao, hoje) {
   for (const e of out.values()) {
     if (!e.dias) continue;
     const ultimoDia = Math.max(...e.dias.keys());
-    for (const [d, x] of e.dias) x.parcial = x.cod === "C" && x.realizada && !x.frustrada && d < ultimoDia;
+    for (const [d, x] of e.dias)
+      x.parcial = !x.frustrada && ((x.parcialExec && !x.realizada) || (x.cod === "C" && x.realizada && d < ultimoDia));
   }
   return out;
 }
@@ -205,7 +213,7 @@ const COLUNAS = [
   // PARALISADA/CANCELADA (status). Varios -> " / ".
   { h: "SINALIZAÇÃO" },
   { h: "ORIGEM DA PREVISÃO", manual: true },
-  // Data da 1a execucao REALIZADA (ver resultadoExecucao). Oculta; o Gantt comeca a barra no dia seguinte.
+  // Data da 1a execucao REALIZADA ou PARCIAL (ver resultadoExecucao). Oculta; o Gantt comeca a barra no dia seguinte.
   { h: "1ª EXECUÇÃO" },
 ];
 const HEADER = COLUNAS.map((c) => c.h);

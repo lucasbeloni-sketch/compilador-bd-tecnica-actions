@@ -26,7 +26,7 @@ test("serial: 01/12/2026 ida e volta; serialHoje no fuso de SP", () => {
   assert.equal(serialHoje("America/Sao_Paulo", new Date(Date.UTC(2026, 11, 2, 2, 0))), HOJE);
 });
 
-const planoIdx = { reprog: 0, data: 1, equipe: 2, trabalho: 3, etapa: 4, realizado: 5, motivo: 6 };
+const planoIdx = { reprog: 0, data: 1, equipe: 2, trabalho: 3, etapa: 4, realizado: 5, motivo: 6, planejado: 7 };
 
 test("indexarPlanos: conclusao = maior data com etapa de conclusao; ignora REPROG e sem equipe", () => {
   const d = (s) => paraSerial(s);
@@ -169,15 +169,17 @@ test("montarGantt: grade por obra a partir do inicio, fora da janela ignorado", 
   assert.deepEqual(g, [["", "I ", "L", "", "C"], ["", "", "", "", ""]]);
 });
 
-test("resultadoExecucao: motivo -> frustrada; sem motivo ate D-1 decide pelo realizado; hoje/futuro pendente", () => {
+test("resultadoExecucao: ate D-1 decide realizado x planejado; hoje/futuro so motivo", () => {
   const ontem = HOJE - 1;
-  assert.equal(resultadoExecucao(18879.71, "ENEL | FALTA DE MATERIAL", ontem, HOJE), "FRUSTRADA"); // motivo manda
-  assert.equal(resultadoExecucao(0, "GESTÃO OPERACIONAL | VEÍCULO", HOJE + 3, HOJE), "FRUSTRADA");
-  assert.equal(resultadoExecucao("R$ 1.234,56", "", ontem, HOJE), "REALIZADA");
-  assert.equal(resultadoExecucao(0, "", ontem, HOJE), "FRUSTRADA");
-  assert.equal(resultadoExecucao("", "  ", HOJE - 10, HOJE), "FRUSTRADA");
-  assert.equal(resultadoExecucao(0, "", HOJE, HOJE), "PENDENTE"); // hoje ainda nao vale
-  assert.equal(resultadoExecucao(5000, "", HOJE + 2, HOJE), "PENDENTE");
+  assert.equal(resultadoExecucao(0, "", ontem, HOJE, 1000), "FRUSTRADA");
+  assert.equal(resultadoExecucao("", "GESTÃO | VEÍCULO", HOJE - 10, HOJE, 1000), "FRUSTRADA");
+  assert.equal(resultadoExecucao(500, "ENEL | FALTA DE MATERIAL", ontem, HOJE, 1000), "PARCIAL");
+  assert.equal(resultadoExecucao(899.99, "", ontem, HOJE, 1000), "PARCIAL");
+  assert.equal(resultadoExecucao(900, "", ontem, HOJE, 1000), "REALIZADA");
+  assert.equal(resultadoExecucao("R$ 1.234,56", "", ontem, HOJE, ""), "REALIZADA"); // sem planejado
+  assert.equal(resultadoExecucao(0, "GESTÃO | VEÍCULO", HOJE + 3, HOJE, 1000), "FRUSTRADA");
+  assert.equal(resultadoExecucao(0, "", HOJE, HOJE, 1000), "PENDENTE");
+  assert.equal(resultadoExecucao(5000, "", HOJE + 2, HOJE, 1000), "PENDENTE");
 });
 
 test("indexarPlanos: frustrada so se todas as equipes do dia frustraram; 1a execucao realizada", () => {
@@ -221,4 +223,18 @@ test("indexarPlanos/montarGantt: conclusao realizada com dia programado depois =
   assert.equal(m.get("8").dias.get(d("27/11/2026")).parcial, true); // tem programacao futura
   const g = montarGantt({ trabalhos: [7], planoIdx: m, inicio: d("25/11/2026"), nDias: 4 });
   assert.deepEqual(g, [["C" + MARCA_PARCIAL, "", "", "C" + MARCA_REALIZADA]]);
+});
+
+test("indexarPlanos: execucao < 90% vira parcial e conta como 1a execucao; outra equipe >= 90% vence", () => {
+  const d = (s) => paraSerial(s);
+  const rows = [
+    [false, d("20/11/2026"), "EQ1", 9, "ESCAVAÇÃO", 400, "ENEL | CHUVA", 1000],
+    [false, d("21/11/2026"), "EQ1", 9, "LANÇAMENTO", 300, "", 1000],
+    [false, d("21/11/2026"), "EQ2", 9, "LANÇAMENTO", 950, "", 1000],
+  ];
+  const m = indexarPlanos([{ rows, idx: planoIdx, polidrill: false }], ["CONCLUSÃO"], HOJE).get("9");
+  assert.equal(m.dias.get(d("20/11/2026")).parcial, true);
+  assert.equal(m.dias.get(d("21/11/2026")).parcial, false);
+  assert.equal(m.dias.get(d("21/11/2026")).realizada, true);
+  assert.equal(m.primeiraExec, d("20/11/2026"));
 });

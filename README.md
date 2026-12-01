@@ -143,12 +143,12 @@ etapa programada em cada dia (Plan_Principal/Plan_Polidrill, ignorando REPROG.=T
 P Polidrill, I escavacao/implantacao, IL implantacao+lancamento, L lancamento de cabo, C conclusao,
 ? etapa desconhecida. Mesmo dia com 2 etapas: vale a mais avancada (C > L > IL > I > P).
 
-- Execucao FRUSTRADA = MOTIVO DA NAO CONCLUSAO preenchido; sem motivo, dia ate D-1 (antes da data base
-  D2) com REALIZADO PLANEJADO (R$) = 0. REALIZADA = sem motivo, ate D-1 e REALIZADO PLANEJADO > 0.
-  Hoje/futuro sem motivo = PENDENTE (fica normal).
+- Resultado da execucao, dia ate D-1 (antes da data base D2), REALIZADO PLANEJADO (R$) x PLANEJADO R$:
+  0 = FRUSTRADA; > 0 e < 90% = PARCIAL; >= 90% (ou planejado vazio) = REALIZADA. Hoje/futuro:
+  MOTIVO DA NAO CONCLUSAO preenchido = FRUSTRADA, senao PENDENTE (fica normal).
 - REALIZADA vai com espaco de largura zero no fim (U+200B) -> letra verde em negrito via formatacao
   condicional (`RIGHT(H6;1)=UNICHAR(8203)`). Grade comeca em H (startCol 8); G = SINALIZAÇÃO.
-- CONCLUSAO realizada com outro dia programado depois na mesma obra = conclusao PARCIAL: sufixo
+- PARCIAL (< 90%, ou CONCLUSAO realizada com outro dia programado depois na mesma obra): sufixo
   U+200C -> letra ambar em fundo amarelo claro (`RIGHT(H6;1)=UNICHAR(8204)`).
 - SINALIZAÇÃO (coluna L da Cronograma_Obras, G do Gantt): INTERESSE ENEL (OBSERVAÇÕES OBRA da
   carteira; prazo simbolico, fora do indicador) e PARALISADA/CANCELADA (status). TRABALHO pintado:
