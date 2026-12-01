@@ -60,19 +60,45 @@ function codigoEtapa(etapa, polidrill) {
   return "?";
 }
 
+// Execucao frustrada vai pra grade com um ESPACO no fim ("C "): aparece igual, mas a formatacao
+// condicional da aba (RIGHT(celula;1)=" ") pinta a letra de vermelho.
+const MARCA_FRUSTRADA = " ";
+
 // Grade do Gantt: 1 linha por obra (mesma ordem da aba Cronograma_Obras), 1 coluna por dia a partir
-// de inicio; celula = codigo da etapa programada naquele dia, ou "".
+// de inicio; celula = codigo da etapa programada naquele dia (+ MARCA_FRUSTRADA se frustrou), ou "".
 function montarGantt({ trabalhos, planoIdx, inicio, nDias }) {
   return trabalhos.map((t) => {
     const dias = (planoIdx.get(chave(t)) || {}).dias;
     const linha = new Array(nDias).fill("");
-    if (dias) for (const [d, cod] of dias) if (d >= inicio && d < inicio + nDias) linha[d - inicio] = cod;
+    if (dias)
+      for (const [d, x] of dias)
+        if (d >= inicio && d < inicio + nDias) linha[d - inicio] = x.cod + (x.frustrada ? MARCA_FRUSTRADA : "");
     return linha;
   });
 }
 
-// Linhas das abas de plano -> Map TRABALHO -> { conclusao, ultima, polidrill, polidrillData, dias }.
-// planos = [{ rows, idx: {reprog, data, equipe, trabalho, etapa}, polidrill }]
+// "R$ 1.234,56" / 1234.56 / "" -> numero (vazio/lixo = 0).
+function paraNumero(v) {
+  if (typeof v === "number") return isFinite(v) ? v : 0;
+  const s = String(v ?? "").replace(/[^\d,.-]/g, "");
+  if (!s) return 0;
+  const n = s.includes(",") ? Number(s.replace(/\./g, "").replace(",", ".")) : Number(s);
+  return isFinite(n) ? n : 0;
+}
+
+// Resultado de uma linha de programacao ja apontada:
+//   REALIZADA = PRODUCAO GPM > 0; FRUSTRADA = producao 0 E MOTIVO DA NAO CONCLUSAO preenchido;
+//   senao PENDENTE (ainda nao apontada).
+function resultadoExecucao(producao, motivo) {
+  if (paraNumero(producao) > 0) return "REALIZADA";
+  if (!vazio(chave(motivo))) return "FRUSTRADA";
+  return "PENDENTE";
+}
+
+// Linhas das abas de plano -> Map TRABALHO -> { conclusao, ultima, polidrill, polidrillData,
+// primeiraExec, dias: Map(data -> { cod, frustrada }) }.
+// planos = [{ rows, idx: {reprog, data, equipe, trabalho, etapa, producao, motivo}, polidrill }]
+// Dia com varias linhas (equipes): frustrado so se TODAS frustraram; codigo = etapa mais avancada.
 function indexarPlanos(planos, etapasConclusao) {
   const etapas = new Set(etapasConclusao.map(normEtapa));
   const out = new Map();
@@ -80,15 +106,19 @@ function indexarPlanos(planos, etapasConclusao) {
     for (const r of p.rows) {
       const k = chave(r[p.idx.trabalho]);
       if (!k) continue;
-      const e = out.get(k) || { conclusao: null, ultima: null, polidrill: false, polidrillData: null };
+      const e = out.get(k) || { conclusao: null, ultima: null, polidrill: false, polidrillData: null, primeiraExec: null };
       if (p.polidrill) e.polidrill = true;
       const data = paraSerial(r[p.idx.data]);
       const valida = data !== null && !reprogramada(r[p.idx.reprog]) && !vazio(chave(r[p.idx.equipe]));
       if (valida) {
         if (!e.dias) e.dias = new Map();
         const cod = codigoEtapa(r[p.idx.etapa], p.polidrill);
+        const res = resultadoExecucao(r[p.idx.producao], r[p.idx.motivo]);
+        if (res === "REALIZADA") e.primeiraExec = e.primeiraExec === null ? data : Math.min(e.primeiraExec, data);
         const ant = e.dias.get(data);
-        if (!ant || PRIORIDADE_ETAPA.indexOf(cod) < PRIORIDADE_ETAPA.indexOf(ant)) e.dias.set(data, cod);
+        const melhor = !ant || PRIORIDADE_ETAPA.indexOf(cod) < PRIORIDADE_ETAPA.indexOf(ant.cod) ? cod : ant.cod;
+        const frustrada = (ant ? ant.frustrada : true) && res === "FRUSTRADA";
+        e.dias.set(data, { cod: melhor, frustrada });
         e.ultima = e.ultima === null ? data : Math.max(e.ultima, data);
         if (p.polidrill) e.polidrillData = e.polidrillData === null ? data : Math.max(e.polidrillData, data);
         if (etapas.has(normEtapa(r[p.idx.etapa])))
@@ -141,6 +171,8 @@ const COLUNAS = [
   { h: "RECURSO NECESSÁRIO" },
   { h: "OBSERVAÇÕES", manual: true },
   { h: "ORIGEM DA PREVISÃO", manual: true },
+  // Data da 1a execucao realizada (producao > 0). Oculta; o Gantt comeca a barra no dia seguinte.
+  { h: "1ª EXECUÇÃO" },
 ];
 const HEADER = COLUNAS.map((c) => c.h);
 const MANUAIS = COLUNAS.filter((c) => c.manual).map((c) => c.h);
@@ -169,7 +201,7 @@ function montarCronograma({ carteira, planoIdx, manual, hoje, janelaDias, status
     }
     vistos.add(k);
 
-    const p = planoIdx.get(k) || { conclusao: null, ultima: null, polidrill: false, polidrillData: null };
+    const p = planoIdx.get(k) || { conclusao: null, ultima: null, polidrill: false, polidrillData: null, primeiraExec: null };
     const m = manual.get(k) || {};
     // Data na celula so e manual se o robo nao a gravou como PROGRAMAÇÃO na rodada anterior.
     const prevManual = m["ORIGEM DA PREVISÃO"] === ORIGEM_PLAN ? null : paraSerial(m["PREVISÃO DE CONCLUSÃO"]);
@@ -195,6 +227,7 @@ function montarCronograma({ carteira, planoIdx, manual, hoje, janelaDias, status
       }),
       "OBSERVAÇÕES": m["OBSERVAÇÕES"] ?? "",
       "ORIGEM DA PREVISÃO": p.conclusao !== null ? ORIGEM_PLAN : prevManual !== null ? ORIGEM_MANUAL : "",
+      "1ª EXECUÇÃO": p.primeiraExec ?? "",
     };
     itens.push({ prazo, k, linha, atrasada: prazo < hoje, prev });
   }
@@ -398,6 +431,7 @@ async function atualizarCronograma(sheets, cfg, { dryRun, stampNow }) {
             fmt(r0, r1, c("DATA PRAZO"), c("DATA PRAZO") + 1, DATA),
             fmt(r0, r1, c("DIAS P/ PRAZO"), c("DIAS P/ PRAZO") + 1, { type: "NUMBER", pattern: "0" }),
             fmt(r0, r1, c("PREVISÃO DE CONCLUSÃO"), c("PREVISÃO DE CONCLUSÃO") + 1, DATA),
+            fmt(r0, r1, c("1ª EXECUÇÃO"), c("1ª EXECUÇÃO") + 1, DATA),
           ],
         },
       }),
@@ -446,6 +480,8 @@ module.exports = {
   montarCronograma,
   montarGantt,
   codigoEtapa,
+  resultadoExecucao,
+  paraNumero,
   indexarPlanos,
   recursoIdentificado,
   situacao,

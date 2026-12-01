@@ -137,10 +137,17 @@ a cada run (depois da etapa 3) na aba `Cronograma_Obras` da planilha de Juazeiro
 
 ### Etapa 4b: Gantt_Obras
 
-Aba `Gantt_Obras`: colunas A:E e cabecalho de datas sao FORMULAS na aba (leem a Cronograma_Obras;
-F4 = hoje - 14). O robo preenche so a grade F6:CQ (90 dias, bloco `cronograma.gantt`) com o codigo da
+Aba `Gantt_Obras`: colunas A:F e cabecalho de datas sao FORMULAS na aba (leem a Cronograma_Obras;
+G4 = hoje - 14). O robo preenche so a grade G6:CR (90 dias, bloco `cronograma.gantt`) com o codigo da
 etapa programada em cada dia (Plan_Principal/Plan_Polidrill, ignorando REPROG.=TRUE e sem EQUIPE):
 P Polidrill, I escavacao/implantacao, IL implantacao+lancamento, L lancamento de cabo, C conclusao,
 ? etapa desconhecida. Mesmo dia com 2 etapas: vale a mais avancada (C > L > IL > I > P).
-Cores, barra (hoje -> previsao; verde no prazo, vermelha apos o prazo), marcador da DATA PRAZO e
-coluna de hoje sao formatacao condicional fixa na aba. `diasAntes` tem que bater com a formula F4.
+
+- Execucao REALIZADA = PRODUCAO GPM (R$) > 0. FRUSTRADA = producao 0 E MOTIVO DA NAO CONCLUSAO
+  preenchido (sem motivo = ainda nao apontada, fica normal). Dia com varias equipes: frustrado so se
+  todas frustraram. Frustrada vai com espaco no fim ("C ") -> letra vermelha via formatacao condicional.
+- Barra (verde no prazo / vermelha apos o prazo) vai do dia seguinte a 1a execucao realizada (coluna
+  oculta `1ª EXECUÇÃO` = M da Cronograma_Obras, mostrada na col D do Gantt) ate a previsao; sem execucao
+  realizada, comeca hoje.
+- Cores, marcador da DATA PRAZO e coluna de hoje sao formatacao condicional fixa na aba. `diasAntes`
+  tem que bater com a formula G4.

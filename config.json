@@ -248,14 +248,16 @@
       "data": "DATA",
       "equipe": "EQUIPE",
       "trabalho": "TRABALHO",
-      "etapa": "ETAPA"
+      "etapa": "ETAPA",
+      "producao": "PRODUÇÃO GPM (R$)",
+      "motivo": "MOTIVO DA NÃO CONCLUSÃO"
     },
-    "_gantt": "Grade de etapas da aba Gantt_Obras: 1 linha por obra (ordem da Cronograma_Obras), nDias colunas a partir de startCol (6=F), 1o dia = hoje - diasAntes (a formula F4 da aba tem que bater). Celula = codigo da etapa programada (P Polidrill, I escav/implant, IL implant+lanc, L lancamento, C conclusao, ? outra).",
+    "_gantt": "Grade de etapas da aba Gantt_Obras: 1 linha por obra (ordem da Cronograma_Obras), nDias colunas a partir de startCol (7=G), 1o dia = hoje - diasAntes (a formula G4 da aba tem que bater). Celula = codigo da etapa programada (P Polidrill, I escav/implant, IL implant+lanc, L lancamento, C conclusao, ? outra). Execucao FRUSTRADA (producao 0 + MOTIVO DA NAO CONCLUSAO preenchido) sai com espaco no fim (\"C \") -> letra vermelha na aba. Barra comeca no dia seguinte a 1a execucao REALIZADA (producao > 0; coluna oculta 1ª EXECUÇÃO da Cronograma), ou hoje se nao houver.",
     "gantt": {
       "enabled": true,
       "sheet": "Gantt_Obras",
       "startRow": 6,
-      "startCol": 6,
+      "startCol": 7,
       "diasAntes": 14,
       "nDias": 90
     }

@@ -4,6 +4,7 @@ const {
   montarCronograma,
   montarGantt,
   codigoEtapa,
+  resultadoExecucao,
   indexarPlanos,
   recursoIdentificado,
   situacao,
@@ -22,7 +23,7 @@ test("serial: 01/12/2026 ida e volta; serialHoje no fuso de SP", () => {
   assert.equal(serialHoje("America/Sao_Paulo", new Date(Date.UTC(2026, 11, 2, 2, 0))), HOJE);
 });
 
-const planoIdx = { reprog: 0, data: 1, equipe: 2, trabalho: 3, etapa: 4 };
+const planoIdx = { reprog: 0, data: 1, equipe: 2, trabalho: 3, etapa: 4, producao: 5, motivo: 6 };
 
 test("indexarPlanos: conclusao = maior data com etapa de conclusao; ignora REPROG e sem equipe", () => {
   const d = (s) => paraSerial(s);
@@ -45,11 +46,11 @@ test("indexarPlanos: conclusao = maior data com etapa de conclusao; ignora REPRO
   const t111 = m.get("111");
   assert.equal(t111.conclusao, d("10/12/2026"));
   assert.equal(t111.ultima, d("10/12/2026"));
-  assert.deepEqual([...t111.dias], [[d("05/12/2026"), "I"], [d("10/12/2026"), "C"]]); // reprog/sem equipe fora
+  assert.deepEqual([...t111.dias].map(([k, v]) => [k, v.cod]), [[d("05/12/2026"), "I"], [d("10/12/2026"), "C"]]); // reprog/sem equipe fora
   assert.equal(m.get("222").conclusao, d("15/12/2026"));
   assert.equal(m.get("333").conclusao, null);
   assert.equal(m.get("444").polidrillData, d("03/12/2026"));
-  assert.deepEqual([...m.get("444").dias], [[d("03/12/2026"), "P"]]);
+  assert.deepEqual([...m.get("444").dias].map(([k, v]) => [k, v.cod]), [[d("03/12/2026"), "P"]]);
 });
 
 test("recursoIdentificado: Polidrill so se futura ou citada; obs e vistoria", () => {
@@ -146,14 +147,37 @@ test("indexarPlanos: mesmo dia com 2 etapas fica a mais avancada", () => {
     ],
     ["CONCLUSÃO"]
   );
-  assert.equal(m.get("1").dias.get(d), "C");
+  assert.equal(m.get("1").dias.get(d).cod, "C");
 });
 
 test("montarGantt: grade por obra a partir do inicio, fora da janela ignorado", () => {
   const ini = HOJE - 2;
   const planos = new Map([
-    ["10", { dias: new Map([[HOJE - 3, "I"], [HOJE, "L"], [HOJE + 2, "C"]]) }],
+    ["10", { dias: new Map([[HOJE - 3, { cod: "I" }], [HOJE - 1, { cod: "I", frustrada: true }], [HOJE, { cod: "L" }], [HOJE + 2, { cod: "C" }]]) }],
   ]);
   const g = montarGantt({ trabalhos: [10, 20], planoIdx: planos, inicio: ini, nDias: 5 });
-  assert.deepEqual(g, [["", "", "L", "", "C"], ["", "", "", "", ""]]);
+  assert.deepEqual(g, [["", "I ", "L", "", "C"], ["", "", "", "", ""]]);
+});
+
+test("resultadoExecucao: producao > 0 realizada; 0 + motivo frustrada; senao pendente", () => {
+  assert.equal(resultadoExecucao(18879.71, "ENEL | FALTA DE MATERIAL"), "REALIZADA"); // produziu, mesmo sem concluir
+  assert.equal(resultadoExecucao("R$ 1.234,56", ""), "REALIZADA");
+  assert.equal(resultadoExecucao(0, "GESTÃO OPERACIONAL | VEÍCULO"), "FRUSTRADA");
+  assert.equal(resultadoExecucao("", "  "), "PENDENTE");
+  assert.equal(resultadoExecucao(0, ""), "PENDENTE");
+});
+
+test("indexarPlanos: frustrada so se todas as equipes do dia frustraram; 1a execucao realizada", () => {
+  const d = (s) => paraSerial(s);
+  const rows = [
+    [false, d("20/11/2026"), "EQ1", 5, "ESCAVAÇÃO/IMPLANTAÇÃO", 0, "GESTÃO OPERACIONAL | VEÍCULO"],
+    [false, d("27/11/2026"), "EQ1", 5, "ESCAVAÇÃO/IMPLANTAÇÃO", 0, "ENEL | FALTA DE MATERIAL"],
+    [false, d("27/11/2026"), "EQ2", 5, "ESCAVAÇÃO/IMPLANTAÇÃO", 9000, ""],
+    [false, d("10/12/2026"), "EQ1", 5, "CONCLUSÃO", "", ""],
+  ];
+  const m = indexarPlanos([{ rows, idx: planoIdx, polidrill: false }], ["CONCLUSÃO"]).get("5");
+  assert.equal(m.dias.get(d("20/11/2026")).frustrada, true);
+  assert.equal(m.dias.get(d("27/11/2026")).frustrada, false);
+  assert.equal(m.dias.get(d("10/12/2026")).frustrada, false);
+  assert.equal(m.primeiraExec, d("27/11/2026"));
 });
