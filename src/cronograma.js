@@ -86,20 +86,21 @@ function paraNumero(v) {
   return isFinite(n) ? n : 0;
 }
 
-// Resultado de uma linha de programacao ja apontada:
-//   REALIZADA = PRODUCAO GPM > 0; FRUSTRADA = producao 0 E MOTIVO DA NAO CONCLUSAO preenchido;
-//   senao PENDENTE (ainda nao apontada).
-function resultadoExecucao(producao, motivo) {
-  if (paraNumero(producao) > 0) return "REALIZADA";
+// Resultado de uma linha de programacao (criterio do planejamento):
+//   MOTIVO DA NAO CONCLUSAO preenchido -> FRUSTRADA (qualquer dia);
+//   sem motivo, dia ate D-1 (data < hoje): REALIZADO PLANEJADO (R$) > 0 -> REALIZADA, senao FRUSTRADA;
+//   sem motivo, hoje ou futuro -> PENDENTE (realizado ainda nao vale).
+function resultadoExecucao(realizado, motivo, data, hoje) {
   if (!vazio(chave(motivo))) return "FRUSTRADA";
-  return "PENDENTE";
+  if (data === null || data === undefined || data >= hoje) return "PENDENTE";
+  return paraNumero(realizado) > 0 ? "REALIZADA" : "FRUSTRADA";
 }
 
 // Linhas das abas de plano -> Map TRABALHO -> { conclusao, ultima, polidrill, polidrillData,
 // primeiraExec, dias: Map(data -> { cod, frustrada }) }.
-// planos = [{ rows, idx: {reprog, data, equipe, trabalho, etapa, producao, motivo}, polidrill }]
+// planos = [{ rows, idx: {reprog, data, equipe, trabalho, etapa, realizado, motivo}, polidrill }]
 // Dia com varias linhas (equipes): frustrado so se TODAS frustraram; codigo = etapa mais avancada.
-function indexarPlanos(planos, etapasConclusao) {
+function indexarPlanos(planos, etapasConclusao, hoje) {
   const etapas = new Set(etapasConclusao.map(normEtapa));
   const out = new Map();
   for (const p of planos) {
@@ -113,7 +114,7 @@ function indexarPlanos(planos, etapasConclusao) {
       if (valida) {
         if (!e.dias) e.dias = new Map();
         const cod = codigoEtapa(r[p.idx.etapa], p.polidrill);
-        const res = resultadoExecucao(r[p.idx.producao], r[p.idx.motivo]);
+        const res = resultadoExecucao(r[p.idx.realizado], r[p.idx.motivo], data, hoje);
         if (res === "REALIZADA") e.primeiraExec = e.primeiraExec === null ? data : Math.min(e.primeiraExec, data);
         const ant = e.dias.get(data);
         const melhor = !ant || PRIORIDADE_ETAPA.indexOf(cod) < PRIORIDADE_ETAPA.indexOf(ant.cod) ? cod : ant.cod;
@@ -176,7 +177,7 @@ const COLUNAS = [
   { h: "RECURSO NECESSÁRIO" },
   { h: "OBSERVAÇÕES", manual: true },
   { h: "ORIGEM DA PREVISÃO", manual: true },
-  // Data da 1a execucao realizada (producao > 0). Oculta; o Gantt comeca a barra no dia seguinte.
+  // Data da 1a execucao REALIZADA (ver resultadoExecucao). Oculta; o Gantt comeca a barra no dia seguinte.
   { h: "1ª EXECUÇÃO" },
 ];
 const HEADER = COLUNAS.map((c) => c.h);
@@ -368,7 +369,7 @@ async function atualizarCronograma(sheets, cfg, { dryRun, stampNow }) {
     const a = await lerAba(sheets, id, p.sheet, p.headerRow);
     planos.push({ rows: a.rows, idx: indices(a.header, cc.planoColunas, `cronograma/${p.sheet}`, { primeira: true }), polidrill: !!p.polidrill });
   }
-  const planoIdx = indexarPlanos(planos, cc.etapasConclusao);
+  const planoIdx = indexarPlanos(planos, cc.etapasConclusao, hoje);
 
   // Manuais atuais da propria aba (pode estar vazia na 1a vez).
   const atual = await lerAba(sheets, id, cc.sheet, cc.headerRow);

@@ -143,8 +143,9 @@ etapa programada em cada dia (Plan_Principal/Plan_Polidrill, ignorando REPROG.=T
 P Polidrill, I escavacao/implantacao, IL implantacao+lancamento, L lancamento de cabo, C conclusao,
 ? etapa desconhecida. Mesmo dia com 2 etapas: vale a mais avancada (C > L > IL > I > P).
 
-- Execucao REALIZADA = PRODUCAO GPM (R$) > 0. FRUSTRADA = producao 0 E MOTIVO DA NAO CONCLUSAO
-  preenchido (sem motivo = ainda nao apontada, fica normal). Dia com varias equipes: frustrado so se
+- Execucao FRUSTRADA = MOTIVO DA NAO CONCLUSAO preenchido; sem motivo, dia ate D-1 (antes da data base
+  D2) com REALIZADO PLANEJADO (R$) = 0. REALIZADA = sem motivo, ate D-1 e REALIZADO PLANEJADO > 0.
+  Hoje/futuro sem motivo = PENDENTE (fica normal). Dia com varias equipes: frustrado so se
   todas frustraram. Frustrada vai com espaco no fim ("C ") -> letra vermelha via formatacao condicional.
 - Barra (verde no prazo / vermelha apos o prazo) vai do dia seguinte a 1a execucao realizada (coluna
   oculta `1ª EXECUÇÃO` = M da Cronograma_Obras, mostrada na col D do Gantt) ate a previsao; sem execucao
