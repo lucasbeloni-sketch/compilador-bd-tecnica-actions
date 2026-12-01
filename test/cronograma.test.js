@@ -46,12 +46,14 @@ test("indexarPlanos: conclusao = maior data com etapa de conclusao; ignora REPRO
   assert.deepEqual(m.get("444"), { conclusao: null, ultima: d("03/12/2026"), polidrill: true, polidrillData: d("03/12/2026") });
 });
 
-test("recursoIdentificado: obs, vistoria e Plan_Polidrill", () => {
-  assert.equal(recursoIdentificado({ obs: "DESL BT - NECESSÁRIO RETRO ESCAVADEIRA", polidrill: true, polidrillData: paraSerial("03/12/2026") }), "Polidrill (prog. 03/12) | Retroescavadeira");
-  assert.equal(recursoIdentificado({ obs: "AGUARDANDO POLIDRIL QUEBRADA" }), "Polidrill");
-  assert.equal(recursoIdentificado({ obs: "NECESSÁRIO O USO DA FORQUILHA" }), "Forquilha");
-  assert.equal(recursoIdentificado({ obs: "01 LV + 01 LM" }), "Linha viva");
-  assert.equal(recursoIdentificado({ obs: "SOLVENTE", retroVist: false }), "");
+test("recursoIdentificado: Polidrill so se futura ou citada; obs e vistoria", () => {
+  const h = HOJE;
+  assert.equal(recursoIdentificado({ obs: "DESL BT - NECESSÁRIO RETRO ESCAVADEIRA", polidrillData: h + 2, hoje: h }), "Polidrill, Retroescavadeira");
+  assert.equal(recursoIdentificado({ obs: "", polidrillData: h - 2, hoje: h }), ""); // ja escavou
+  assert.equal(recursoIdentificado({ obs: "AGUARDANDO POLIDRIL QUEBRADA", polidrillData: null, hoje: h }), "Polidrill");
+  assert.equal(recursoIdentificado({ obs: "NECESSÁRIO O USO DA FORQUILHA", hoje: h }), "Forquilha");
+  assert.equal(recursoIdentificado({ obs: "01 LV + 01 LM", hoje: h }), "Linha viva");
+  assert.equal(recursoIdentificado({ obs: "SOLVENTE", retroVist: false, hoje: h }), "");
 });
 
 test("situacao", () => {
@@ -62,12 +64,9 @@ test("situacao", () => {
   assert.equal(situacao({ prev: HOJE + 9, prazo: HOJE + 5, hoje: HOJE }), "VAI ESTOURAR O PRAZO");
 });
 
-test("montarCronograma: escopo, ordem, previsao e manuais por TRABALHO", () => {
-  const idx = { trabalho: 0, status: 1, municipio: 2, prazo: 3, prioridade: 4, supervisor: 5, valor: 6, obs: 7, solo: 8, poda: 9, rocha: 10, retro: 11, lv: 12, desl: 13 };
-  const L = (t, st, prazo, extra = {}) => {
-    const r = [t, st, "MAURITI", prazo, "FLUXO", "", 1000, extra.obs || "", "", "", "", extra.retro || "", "", ""];
-    return r;
-  };
+test("montarCronograma: escopo, ordem, previsao (programacao x manual) e obs por TRABALHO", () => {
+  const idx = { trabalho: 0, status: 1, municipio: 2, prazo: 3, prioridade: 4, obs: 5, retro: 6, lv: 7 };
+  const L = (t, st, prazo, extra = {}) => [t, st, "MAURITI", prazo, "FLUXO", extra.obs || "", extra.retro || "", ""];
   const rows = [
     L(1, "PROGRAMADA", HOJE + 10),
     L(2, "CANCELADA", HOJE - 10),
@@ -75,12 +74,18 @@ test("montarCronograma: escopo, ordem, previsao e manuais por TRABALHO", () => {
     L(4, "PARALISADA", HOJE - 30, { retro: "Sim, maquinario" }),
     L(5, "SEM PROGRAMAR", HOJE + 46), // fora da janela
     L(6, "PROGRAMADA", HOJE + 45),
+    L(7, "PROGRAMADA", HOJE + 20),
     L(4, "PROGRAMADA", HOJE - 30), // duplicado
   ];
-  const plano = new Map([["1", { conclusao: HOJE + 5, ultima: HOJE + 5, polidrill: false }]]);
+  const plano = new Map([["1", { conclusao: HOJE + 5, ultima: HOJE + 5, polidrill: false, polidrillData: null }]]);
   const manual = new Map([
-    ["4", { "RESPONSÁVEL": "Fulano", "PREVISÃO MANUAL": HOJE + 20 }],
-    ["99", { "RESPONSÁVEL": "Saiu" }],
+    // 4: data digitada pela equipe (sem origem) -> manual
+    ["4", { "OBSERVAÇÕES": "Aguardando desligamento", "PREVISÃO DE CONCLUSÃO": HOJE + 20 }],
+    // 1: data que o robo gravou -> programacao continua valendo
+    ["1", { "PREVISÃO DE CONCLUSÃO": HOJE + 99, "ORIGEM DA PREVISÃO": "PROGRAMAÇÃO" }],
+    // 7: tinha data da programacao e ela sumiu (reprogramada) -> nao vira manual
+    ["7", { "PREVISÃO DE CONCLUSÃO": HOJE + 3, "ORIGEM DA PREVISÃO": "PROGRAMAÇÃO" }],
+    ["99", { "OBSERVAÇÕES": "Saiu" }],
   ]);
   const r = montarCronograma({
     carteira: { rows, idx },
@@ -92,22 +97,25 @@ test("montarCronograma: escopo, ordem, previsao e manuais por TRABALHO", () => {
     prefixoConcluido: "CONC",
   });
   const col = (h) => HEADER.indexOf(h);
-  assert.deepEqual(r.rows.map((x) => x[0]), [4, 1, 6]);
+  assert.deepEqual(r.rows.map((x) => x[0]), [4, 1, 7, 6]);
   assert.deepEqual(r.duplicados, ["4"]);
   assert.deepEqual(r.saidas, ["99"]);
-  const [o4, o1, o6] = r.rows;
+  const [o4, o1, o7, o6] = r.rows;
   assert.equal(o4[col("CATEGORIA")], "ATRASADA");
   assert.equal(o4[col("DIAS P/ PRAZO")], -30);
-  assert.equal(o4[col("RESPONSÁVEL")], "Fulano");
-  assert.equal(o4[col("PREVISÃO CONSIDERADA")], HOJE + 20);
-  assert.equal(o4[col("SITUAÇÃO DO PLANO")], "REGULARIZA EM 21/12/2026");
-  assert.equal(o4[col("INDICAÇÕES DA VISTORIA")], "Retro");
-  assert.equal(o4[col("RECURSO IDENTIFICADO")], "Retroescavadeira");
+  assert.equal(o4[col("OBSERVAÇÕES")], "Aguardando desligamento");
+  assert.equal(o4[col("PREVISÃO DE CONCLUSÃO")], HOJE + 20);
+  assert.equal(o4[col("ORIGEM DA PREVISÃO")], "MANUAL");
+  assert.equal(o4[col("SITUAÇÃO")], "REGULARIZA EM 21/12/2026");
+  assert.equal(o4[col("RECURSO NECESSÁRIO")], "Retroescavadeira");
   assert.equal(o1[col("CATEGORIA")], "VENCE ATÉ 15/01");
-  assert.equal(o1[col("PREVISÃO CONCLUSÃO (PLAN)")], HOJE + 5);
-  assert.equal(o1[col("SITUAÇÃO DO PLANO")], "DENTRO DO PRAZO");
-  assert.equal(o6[col("SITUAÇÃO DO PLANO")], "SEM PREVISÃO");
+  assert.equal(o1[col("PREVISÃO DE CONCLUSÃO")], HOJE + 5);
+  assert.equal(o1[col("ORIGEM DA PREVISÃO")], "PROGRAMAÇÃO");
+  assert.equal(o1[col("SITUAÇÃO")], "DENTRO DO PRAZO");
+  assert.equal(o7[col("PREVISÃO DE CONCLUSÃO")], "");
+  assert.equal(o7[col("SITUAÇÃO")], "SEM PREVISÃO");
+  assert.equal(o6[col("ORIGEM DA PREVISÃO")], "");
   assert.equal(r.resumo.atrasadas, 1);
-  assert.equal(r.resumo.vencem, 2);
+  assert.equal(r.resumo.vencem, 3);
   assert.equal(r.resumo.regularizacao, HOJE + 20);
 });

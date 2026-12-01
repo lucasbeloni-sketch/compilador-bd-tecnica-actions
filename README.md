@@ -117,17 +117,20 @@ Em falha abre/comenta uma issue; ao voltar a funcionar, fecha.
 
 ## Etapa 4: Cronograma_Obras
 
-Relatorio de cronologia e planejamento de conclusao, regerado a cada run (depois da etapa 3) na aba
-`Cronograma_Obras` da planilha de Juazeiro. Config no bloco `cronograma` do `config.json`.
+Relatorio de cronologia e planejamento de conclusao, enxuto pra apresentar a concessionaria, regerado
+a cada run (depois da etapa 3) na aba `Cronograma_Obras` da planilha de Juazeiro. Config no bloco
+`cronograma` do `config.json`.
 
 - Escopo: obras da `Carteira_Planejador` com status diferente de CANCELADA e de CONCLUIDA* e
   `DATA PRAZO` ate hoje + `janelaDias` (45): atrasadas + que vencem na janela. Ordem: DATA PRAZO.
-- `PREVISAO CONCLUSAO (PLAN)` = maior `DATA` nas abas `Plan_Principal` e `Plan_Polidrill` com `ETAPA`
-  em `etapasConclusao` (CONCLUSAO, DESLIGAMENTO/CONCLUSAO), ignorando `REPROG.`=TRUE e linhas sem EQUIPE.
-  `PREVISAO CONSIDERADA` = PLAN, ou a `PREVISAO MANUAL` se nao houver PLAN.
-- `RECURSO IDENTIFICADO`: Polidrill (obra na Plan_Polidrill, com a ultima data) ou citada na OBS;
-  Retroescavadeira (OBS ou vistoria Retro=Sim); Forquilha (OBS); Linha viva (OBS "LV" ou vistoria).
-- Colunas manuais (`PREVISAO MANUAL`, `RECURSO ESPECIFICO`, `DETALHE DO RECURSO / PENDENCIA`,
-  `RESPONSAVEL`) sao lidas antes de regravar e devolvidas pela chave TRABALHO.
-- Grava so valores (RAW) + reaplica formatos de numero; cores, filtro e dropdown ficam na aba.
+- Colunas: TRABALHO, CATEGORIA, STATUS, MUNICIPIO, TIPO DE PRIORIDADE, DATA PRAZO, DIAS P/ PRAZO,
+  PREVISAO DE CONCLUSAO, SITUACAO, RECURSO NECESSARIO, OBSERVACOES + ORIGEM DA PREVISAO (oculta).
+- `PREVISAO DE CONCLUSAO` = maior `DATA` nas abas `Plan_Principal`/`Plan_Polidrill` com `ETAPA` em
+  `etapasConclusao` (CONCLUSAO, DESLIGAMENTO/CONCLUSAO), ignorando `REPROG.`=TRUE e linhas sem EQUIPE
+  (ORIGEM = PROGRAMACAO). Sem conclusao programada, vale a data que a equipe digitou na celula
+  (ORIGEM = MANUAL). Data gravada pelo robo que some da programacao nao vira manual.
+- `RECURSO NECESSARIO`: Polidrill (programada na Plan_Polidrill de hoje em diante, ou citada na OBS),
+  Retroescavadeira (OBS ou vistoria Retro=Sim), Forquilha (OBS), Linha viva (OBS "LV" ou vistoria).
+- `OBSERVACOES` e a previsao manual sao lidas antes de regravar e devolvidas pela chave TRABALHO.
+- Grava so valores (RAW) + reaplica formatos de numero; cores, filtro e validacao ficam na aba.
 - Plan_Principal tem dois cabecalhos TRABALHO (K e BF): vale o primeiro.

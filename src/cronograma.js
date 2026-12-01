@@ -71,15 +71,17 @@ function indexarPlanos(planos, etapasConclusao) {
 }
 
 // Recurso especifico detectado pelas observacoes, vistoria e presenca na Plan_Polidrill.
-function recursoIdentificado({ obs, retroVist, lvVist, polidrill, polidrillData }) {
+// Polidrill so conta se ainda vai ser usada (data na Plan_Polidrill >= hoje) ou se a OBS cita;
+// Polidrill ja usada no passado (escavacao feita) nao e recurso pendente.
+function recursoIdentificado({ obs, retroVist, lvVist, polidrillData, hoje }) {
   const o = String(obs ?? "").toUpperCase();
   const r = [];
-  if (polidrill && polidrillData) r.push(`Polidrill (prog. ${serialParaTexto(polidrillData).slice(0, 5)})`);
-  else if (polidrill || /POLIDRIL/.test(o)) r.push("Polidrill");
+  const polFutura = polidrillData !== null && polidrillData !== undefined && polidrillData >= hoje;
+  if (polFutura || /POLIDRIL/.test(o)) r.push("Polidrill");
   if (retroVist || /\bRETRO/.test(o)) r.push("Retroescavadeira");
   if (/FORQUILHA/.test(o)) r.push("Forquilha");
   if (lvVist || /\bLV\b|LINHA VIVA/.test(o)) r.push("Linha viva");
-  return r.join(" | ");
+  return r.join(", ");
 }
 
 function situacao({ prev, prazo, hoje }) {
@@ -90,29 +92,25 @@ function situacao({ prev, prazo, hoje }) {
   return "VAI ESTOURAR O PRAZO";
 }
 
-// Cabecalho da aba (ordem = ordem das colunas). manual = preservada por TRABALHO entre runs.
+// Cabecalho da aba (ordem = ordem das colunas). Visao enxuta pra apresentar a concessionaria.
+// PREVISÃO DE CONCLUSÃO: o robo grava a data da programacao (ORIGEM = PROGRAMAÇÃO); se a obra nao tem
+// conclusao programada, vale a data que a equipe digitou na celula (ORIGEM = MANUAL). ORIGEM fica oculta.
+// manual = lida antes de regravar e devolvida pela chave TRABALHO.
+const ORIGEM_PLAN = "PROGRAMAÇÃO";
+const ORIGEM_MANUAL = "MANUAL";
 const COLUNAS = [
   { h: "TRABALHO" },
   { h: "CATEGORIA" },
   { h: "STATUS EXECUÇÃO" },
   { h: "MUNICÍPIO" },
+  { h: "TIPO DE PRIORIDADE" },
   { h: "DATA PRAZO" },
   { h: "DIAS P/ PRAZO" },
-  { h: "TIPO DE PRIORIDADE" },
-  { h: "SUPERVISOR" },
-  { h: "VR MÃO DE OBRA" },
-  { h: "ÚLT. DATA PROGRAMADA" },
-  { h: "PREVISÃO CONCLUSÃO (PLAN)" },
-  { h: "PREVISÃO MANUAL", manual: true },
-  { h: "PREVISÃO CONSIDERADA" },
-  { h: "SITUAÇÃO DO PLANO" },
-  { h: "INDICAÇÕES DA VISTORIA" },
-  { h: "RECURSO IDENTIFICADO" },
-  { h: "RECURSO ESPECÍFICO", manual: true },
-  { h: "DETALHE DO RECURSO / PENDÊNCIA", manual: true },
-  { h: "RESPONSÁVEL", manual: true },
-  { h: "SOLO" },
-  { h: "OBSERVAÇÕES PLANEJAMENTO" },
+  { h: "PREVISÃO DE CONCLUSÃO", manual: true },
+  { h: "SITUAÇÃO" },
+  { h: "RECURSO NECESSÁRIO" },
+  { h: "OBSERVAÇÕES", manual: true },
+  { h: "ORIGEM DA PREVISÃO", manual: true },
 ];
 const HEADER = COLUNAS.map((c) => c.h);
 const MANUAIS = COLUNAS.filter((c) => c.manual).map((c) => c.h);
@@ -143,17 +141,9 @@ function montarCronograma({ carteira, planoIdx, manual, hoje, janelaDias, status
 
     const p = planoIdx.get(k) || { conclusao: null, ultima: null, polidrill: false, polidrillData: null };
     const m = manual.get(k) || {};
-    const prevManual = paraSerial(m["PREVISÃO MANUAL"]);
+    // Data na celula so e manual se o robo nao a gravou como PROGRAMAÇÃO na rodada anterior.
+    const prevManual = m["ORIGEM DA PREVISÃO"] === ORIGEM_PLAN ? null : paraSerial(m["PREVISÃO DE CONCLUSÃO"]);
     const prev = p.conclusao !== null ? p.conclusao : prevManual;
-    const flags = [
-      ["Poda", ix.poda],
-      ["Cava em rocha", ix.rocha],
-      ["Retro", ix.retro],
-      ["Linha viva", ix.lv],
-      ["Desligamento", ix.desl],
-    ]
-      .filter(([, i]) => simVistoria(r[i]))
-      .map(([n]) => n);
     const obs = r[ix.obs] ?? "";
 
     const linha = {
@@ -161,29 +151,20 @@ function montarCronograma({ carteira, planoIdx, manual, hoje, janelaDias, status
       "CATEGORIA": prazo < hoje ? "ATRASADA" : "VENCE ATÉ " + serialParaTexto(limite).slice(0, 5),
       "STATUS EXECUÇÃO": r[ix.status] ?? "",
       "MUNICÍPIO": r[ix.municipio] ?? "",
+      "TIPO DE PRIORIDADE": r[ix.prioridade] ?? "",
       "DATA PRAZO": prazo,
       "DIAS P/ PRAZO": prazo - hoje,
-      "TIPO DE PRIORIDADE": r[ix.prioridade] ?? "",
-      "SUPERVISOR": r[ix.supervisor] ?? "",
-      "VR MÃO DE OBRA": r[ix.valor] ?? "",
-      "ÚLT. DATA PROGRAMADA": p.ultima ?? "",
-      "PREVISÃO CONCLUSÃO (PLAN)": p.conclusao ?? "",
-      "PREVISÃO MANUAL": prevManual ?? (m["PREVISÃO MANUAL"] ?? ""),
-      "PREVISÃO CONSIDERADA": prev ?? "",
-      "SITUAÇÃO DO PLANO": situacao({ prev, prazo, hoje }),
-      "INDICAÇÕES DA VISTORIA": flags.join(" | "),
-      "RECURSO IDENTIFICADO": recursoIdentificado({
+      "PREVISÃO DE CONCLUSÃO": prev ?? "",
+      "SITUAÇÃO": situacao({ prev, prazo, hoje }),
+      "RECURSO NECESSÁRIO": recursoIdentificado({
         obs,
         retroVist: simVistoria(r[ix.retro]),
         lvVist: simVistoria(r[ix.lv]),
-        polidrill: p.polidrill,
         polidrillData: p.polidrillData,
+        hoje,
       }),
-      "RECURSO ESPECÍFICO": m["RECURSO ESPECÍFICO"] ?? "",
-      "DETALHE DO RECURSO / PENDÊNCIA": m["DETALHE DO RECURSO / PENDÊNCIA"] ?? "",
-      "RESPONSÁVEL": m["RESPONSÁVEL"] ?? "",
-      "SOLO": r[ix.solo] ?? "",
-      "OBSERVAÇÕES PLANEJAMENTO": obs,
+      "OBSERVAÇÕES": m["OBSERVAÇÕES"] ?? "",
+      "ORIGEM DA PREVISÃO": p.conclusao !== null ? ORIGEM_PLAN : prevManual !== null ? ORIGEM_MANUAL : "",
     };
     itens.push({ prazo, k, linha, atrasada: prazo < hoje, prev });
   }
@@ -193,7 +174,7 @@ function montarCronograma({ carteira, planoIdx, manual, hoje, janelaDias, status
 
   const atrasadas = itens.filter((i) => i.atrasada);
   const semPrevAtrasadas = atrasadas.filter((i) => i.prev === null).length;
-  const conta = (s) => itens.filter((i) => i.linha["SITUAÇÃO DO PLANO"].startsWith(s)).length;
+  const conta = (s) => itens.filter((i) => i.linha["SITUAÇÃO"].startsWith(s)).length;
   const resumo = {
     limite,
     total: itens.length,
@@ -224,13 +205,9 @@ function blocoTopo(resumo, carimbo, hoje) {
       "Vencem até o limite", resumo.vencem,
       "Sem previsão", resumo.semPrevisao,
       "Vão estourar o prazo", resumo.vaoEstourar,
-      "Previsão vencida", resumo.previsaoVencida,
       "Regularização das atrasadas até", resumo.regularizacao,
     ],
-    [
-      "Gerado pelo robô a partir da Carteira_Planejador e da Plan_Principal/Plan_Polidrill (previsão = maior data com ETAPA de conclusão). " +
-        "Colunas amarelas são manuais e ficam guardadas por TRABALHO. Dias negativos = dias de atraso.",
-    ],
+    ["Previsão de conclusão conforme programação de execução. Dias negativos = dias de atraso."],
   ];
 }
 
@@ -304,7 +281,9 @@ async function atualizarCronograma(sheets, cfg, { dryRun, stampNow }) {
           algum = true;
         }
       }
-      if (algum) manual.set(k, m);
+      // Linha so com a data que o proprio robo gravou nao e dado manual.
+      const soRobo = m["ORIGEM DA PREVISÃO"] === ORIGEM_PLAN && vazio(m["OBSERVAÇÕES"]);
+      if (algum && !soRobo) manual.set(k, m);
     }
   }
 
@@ -385,11 +364,10 @@ async function atualizarCronograma(sheets, cfg, { dryRun, stampNow }) {
           requests: [
             fmt(1, 2, 3, 4, DATA),
             fmt(1, 2, 5, 6, DATA),
-            fmt(2, 3, 11, 12, DATA),
+            fmt(2, 3, 9, 10, DATA), // J3 = regularizacao das atrasadas
             fmt(r0, r1, c("DATA PRAZO"), c("DATA PRAZO") + 1, DATA),
             fmt(r0, r1, c("DIAS P/ PRAZO"), c("DIAS P/ PRAZO") + 1, { type: "NUMBER", pattern: "0" }),
-            fmt(r0, r1, c("VR MÃO DE OBRA"), c("VR MÃO DE OBRA") + 1, { type: "CURRENCY", pattern: "[$R$ -416]#,##0.00" }),
-            fmt(r0, r1, c("ÚLT. DATA PROGRAMADA"), c("PREVISÃO CONSIDERADA") + 1, DATA),
+            fmt(r0, r1, c("PREVISÃO DE CONCLUSÃO"), c("PREVISÃO DE CONCLUSÃO") + 1, DATA),
           ],
         },
       }),
