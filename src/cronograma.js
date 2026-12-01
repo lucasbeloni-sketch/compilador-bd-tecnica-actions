@@ -277,7 +277,9 @@ function montarCronograma({ carteira, planoIdx, manual, hoje, limite, janelaDias
     itens.push({ prazo, k, linha, atrasada: prazo < hoje, prev, semPrev: linha["SITUAÇÃO"] === "SEM PREVISÃO", sinal });
   }
 
-  itens.sort((a, b) => a.prazo - b.prazo || a.k.localeCompare(b.k));
+  // Sinalizadas vao pro fim: normais, depois Interesse ENEL, Paralisada, Cancelada; dentro do grupo, por prazo.
+  const grupo = (i) => (i.sinal.includes("CANCELADA") ? 3 : i.sinal.includes("PARALISADA") ? 2 : i.sinal.includes(SINAL_ENEL) ? 1 : 0);
+  itens.sort((a, b) => grupo(a) - grupo(b) || a.prazo - b.prazo || a.k.localeCompare(b.k));
   const rows = itens.map((it) => HEADER.map((h) => linha0(it.linha[h])));
 
   const atrasadas = itens.filter((i) => i.atrasada);

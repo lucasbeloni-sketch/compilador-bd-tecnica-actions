@@ -150,7 +150,8 @@ P Polidrill, I escavacao/implantacao, IL implantacao+lancamento, L lancamento de
   condicional (`RIGHT(H6;1)=UNICHAR(8203)`). Grade comeca em H (startCol 8); G = SINALIZAÇÃO.
 - PARCIAL (< 90%, ou CONCLUSAO realizada com outro dia programado depois na mesma obra): sufixo
   U+200C -> letra ambar em fundo amarelo claro (`RIGHT(H6;1)=UNICHAR(8204)`).
-- SINALIZAÇÃO (coluna L da Cronograma_Obras, G do Gantt): INTERESSE ENEL (OBSERVAÇÕES OBRA da
+- SINALIZAÇÃO (coluna L da Cronograma_Obras, G do Gantt; sinalizadas vao pro fim da lista na ordem
+  Interesse ENEL, Paralisada, Cancelada): INTERESSE ENEL (OBSERVAÇÕES OBRA da
   carteira; prazo simbolico, fora do indicador) e PARALISADA/CANCELADA (status). TRABALHO pintado:
   azul = Interesse ENEL, cinza = paralisada, cinza escuro riscado = cancelada. Canceladas entram no
   recorte (statusExcluidos vazio) so pra ficarem sinalizadas.

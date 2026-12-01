@@ -238,3 +238,21 @@ test("indexarPlanos: execucao < 90% vira parcial e conta como 1a execucao; outra
   assert.equal(m.dias.get(d("21/11/2026")).realizada, true);
   assert.equal(m.primeiraExec, d("20/11/2026"));
 });
+
+test("montarCronograma: sinalizadas no fim (ENEL, paralisada, cancelada), cada grupo por prazo", () => {
+  const idx = { trabalho: 0, status: 1, municipio: 2, prazo: 3, prioridade: 4, obs: 5, retro: 6, lv: 7, obsObra: 8 };
+  const L = (t, st, prazo, obsObra = "") => [t, st, "X", prazo, "F", "", "", "", obsObra];
+  const rows = [
+    L(1, "CANCELADA", HOJE - 50),
+    L(2, "PARALISADA", HOJE - 40),
+    L(3, "PROGRAMADA", HOJE - 30, "INTERESSE ENEL"),
+    L(4, "PROGRAMADA", HOJE + 5),
+    L(5, "PROGRAMADA", HOJE - 1),
+    L(6, "PARALISADA", HOJE - 60, "INTERESSE ENEL"),
+  ];
+  const r = montarCronograma({
+    carteira: { rows, idx }, planoIdx: new Map(), manual: new Map(), hoje: HOJE, janelaDias: 45,
+    statusExcluidos: [], prefixoConcluido: "CONC", statusProprio: ["PARALISADA", "CANCELADA"],
+  });
+  assert.deepEqual(r.rows.map((x) => x[0]), [5, 4, 3, 6, 2, 1]);
+});
