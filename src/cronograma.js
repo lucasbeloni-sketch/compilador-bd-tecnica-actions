@@ -63,16 +63,20 @@ function codigoEtapa(etapa, polidrill) {
 // Execucao frustrada vai pra grade com um ESPACO no fim ("C "): aparece igual, mas a formatacao
 // condicional da aba (RIGHT(celula;1)=" ") pinta a letra de vermelho.
 const MARCA_FRUSTRADA = " ";
+// Execucao realizada: espaco de largura zero no fim (invisivel); a regra RIGHT(celula;1)=UNICHAR(8203)
+// deixa a letra verde e em negrito.
+const MARCA_REALIZADA = "​";
 
 // Grade do Gantt: 1 linha por obra (mesma ordem da aba Cronograma_Obras), 1 coluna por dia a partir
-// de inicio; celula = codigo da etapa programada naquele dia (+ MARCA_FRUSTRADA se frustrou), ou "".
+// de inicio; celula = codigo da etapa programada naquele dia (+ MARCA_FRUSTRADA se frustrou,
+// + MARCA_REALIZADA se realizou), ou "".
 function montarGantt({ trabalhos, planoIdx, inicio, nDias }) {
   return trabalhos.map((t) => {
     const dias = (planoIdx.get(chave(t)) || {}).dias;
     const linha = new Array(nDias).fill("");
     if (dias)
       for (const [d, x] of dias)
-        if (d >= inicio && d < inicio + nDias) linha[d - inicio] = x.cod + (x.frustrada ? MARCA_FRUSTRADA : "");
+        if (d >= inicio && d < inicio + nDias) linha[d - inicio] = x.cod + (x.frustrada ? MARCA_FRUSTRADA : x.realizada ? MARCA_REALIZADA : "");
     return linha;
   });
 }
@@ -97,9 +101,10 @@ function resultadoExecucao(realizado, motivo, data, hoje) {
 }
 
 // Linhas das abas de plano -> Map TRABALHO -> { conclusao, ultima, polidrill, polidrillData,
-// primeiraExec, dias: Map(data -> { cod, frustrada }) }.
+// primeiraExec, dias: Map(data -> { cod, frustrada, realizada }) }.
 // planos = [{ rows, idx: {reprog, data, equipe, trabalho, etapa, realizado, motivo}, polidrill }]
-// Dia com varias linhas (equipes): frustrado so se TODAS frustraram; codigo = etapa mais avancada.
+// Dia com varias linhas (equipes): frustrado so se TODAS frustraram; realizado se ALGUMA realizou;
+// codigo = etapa mais avancada.
 function indexarPlanos(planos, etapasConclusao, hoje) {
   const etapas = new Set(etapasConclusao.map(normEtapa));
   const out = new Map();
@@ -119,7 +124,8 @@ function indexarPlanos(planos, etapasConclusao, hoje) {
         const ant = e.dias.get(data);
         const melhor = !ant || PRIORIDADE_ETAPA.indexOf(cod) < PRIORIDADE_ETAPA.indexOf(ant.cod) ? cod : ant.cod;
         const frustrada = (ant ? ant.frustrada : true) && res === "FRUSTRADA";
-        e.dias.set(data, { cod: melhor, frustrada });
+        const realizada = (ant ? ant.realizada : false) || res === "REALIZADA";
+        e.dias.set(data, { cod: melhor, frustrada, realizada });
         e.ultima = e.ultima === null ? data : Math.max(e.ultima, data);
         if (p.polidrill) e.polidrillData = e.polidrillData === null ? data : Math.max(e.polidrillData, data);
         if (etapas.has(normEtapa(r[p.idx.etapa])))
@@ -158,6 +164,15 @@ function situacao({ prev, prazo, hoje, status = "", statusProprio = [] }) {
   return "VAI ESTOURAR O PRAZO";
 }
 
+const SINAL_ENEL = "INTERESSE ENEL";
+function sinalizacao({ obsObra, status, statusProprio = [] }) {
+  const out = [];
+  if (/INTERESSE\s*ENEL/.test(normHeader(obsObra))) out.push(SINAL_ENEL);
+  const st = normHeader(status);
+  if (st && statusProprio.map(normHeader).includes(st)) out.push(String(status).trim().toUpperCase());
+  return out.join(" / ");
+}
+
 // Cabecalho da aba (ordem = ordem das colunas). Visao enxuta pra apresentar a concessionaria.
 // PREVISÃO DE CONCLUSÃO: o robo grava a data da programacao (ORIGEM = PROGRAMAÇÃO); se a obra nao tem
 // conclusao programada, vale a data que a equipe digitou na celula (ORIGEM = MANUAL). ORIGEM fica oculta.
@@ -176,6 +191,9 @@ const COLUNAS = [
   { h: "SITUAÇÃO" },
   { h: "RECURSO NECESSÁRIO" },
   { h: "OBSERVAÇÕES", manual: true },
+  // INTERESSE ENEL (OBSERVAÇÕES OBRA da carteira: prazo simbolico, fora do indicador) e
+  // PARALISADA/CANCELADA (status). Varios -> " / ".
+  { h: "SINALIZAÇÃO" },
   { h: "ORIGEM DA PREVISÃO", manual: true },
   // Data da 1a execucao REALIZADA (ver resultadoExecucao). Oculta; o Gantt comeca a barra no dia seguinte.
   { h: "1ª EXECUÇÃO" },
@@ -214,6 +232,7 @@ function montarCronograma({ carteira, planoIdx, manual, hoje, limite, janelaDias
     const prevManual = m["ORIGEM DA PREVISÃO"] === ORIGEM_PLAN ? null : paraSerial(m["PREVISÃO DE CONCLUSÃO"]);
     const prev = p.conclusao !== null ? p.conclusao : prevManual;
     const obs = r[ix.obs] ?? "";
+    const sinal = sinalizacao({ obsObra: ix.obsObra === undefined ? "" : r[ix.obsObra], status: r[ix.status], statusProprio });
 
     const linha = {
       "TRABALHO": typeof r[ix.trabalho] === "number" ? r[ix.trabalho] : k,
@@ -233,10 +252,11 @@ function montarCronograma({ carteira, planoIdx, manual, hoje, limite, janelaDias
         hoje,
       }),
       "OBSERVAÇÕES": m["OBSERVAÇÕES"] ?? "",
+      "SINALIZAÇÃO": sinal,
       "ORIGEM DA PREVISÃO": p.conclusao !== null ? ORIGEM_PLAN : prevManual !== null ? ORIGEM_MANUAL : "",
       "1ª EXECUÇÃO": p.primeiraExec ?? "",
     };
-    itens.push({ prazo, k, linha, atrasada: prazo < hoje, prev, semPrev: linha["SITUAÇÃO"] === "SEM PREVISÃO" });
+    itens.push({ prazo, k, linha, atrasada: prazo < hoje, prev, semPrev: linha["SITUAÇÃO"] === "SEM PREVISÃO", sinal });
   }
 
   itens.sort((a, b) => a.prazo - b.prazo || a.k.localeCompare(b.k));
@@ -256,6 +276,9 @@ function montarCronograma({ carteira, planoIdx, manual, hoje, limite, janelaDias
     semPrevisao: conta("SEM PREVISÃO"),
     vaoEstourar: conta("VAI ESTOURAR"),
     previsaoVencida: conta("PREVISÃO VENCIDA"),
+    interesseEnel: itens.filter((i) => i.sinal.includes(SINAL_ENEL)).length,
+    paralisadas: itens.filter((i) => i.sinal.includes("PARALISADA")).length,
+    canceladas: itens.filter((i) => i.sinal.includes("CANCELADA")).length,
     regularizacao: semPrevAtrasadas
       ? `Falta previsão em ${semPrevAtrasadas} obra(s)`
       : comPrev.length
@@ -276,7 +299,10 @@ function blocoTopo(resumo, carimbo) {
   const dias = resumo.limite - resumo.hoje;
   return [
     [`Cronograma de conclusão de obras: atrasadas e vencimento nos próximos ${dias} dias`],
-    ["Atualizado em", carimbo, "Data base", null, "Limite", null, "Obras no recorte", resumo.total],
+    [
+      "Atualizado em", carimbo, "Data base", null, "Limite", null, "Obras no recorte", resumo.total,
+      "Interesse ENEL", resumo.interesseEnel, "Paralisadas", resumo.paralisadas, "Canceladas", resumo.canceladas,
+    ],
     [
       "Atrasadas", resumo.atrasadas,
       "Vencem até o limite", resumo.vencem,
@@ -544,6 +570,8 @@ module.exports = {
   montarGantt,
   codigoEtapa,
   resultadoExecucao,
+  sinalizacao,
+  MARCA_REALIZADA,
   paraNumero,
   indexarPlanos,
   recursoIdentificado,

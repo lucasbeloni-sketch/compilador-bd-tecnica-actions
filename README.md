@@ -145,7 +145,15 @@ P Polidrill, I escavacao/implantacao, IL implantacao+lancamento, L lancamento de
 
 - Execucao FRUSTRADA = MOTIVO DA NAO CONCLUSAO preenchido; sem motivo, dia ate D-1 (antes da data base
   D2) com REALIZADO PLANEJADO (R$) = 0. REALIZADA = sem motivo, ate D-1 e REALIZADO PLANEJADO > 0.
-  Hoje/futuro sem motivo = PENDENTE (fica normal). Dia com varias equipes: frustrado so se
+  Hoje/futuro sem motivo = PENDENTE (fica normal).
+- REALIZADA vai com espaco de largura zero no fim (U+200B) -> letra verde em negrito via formatacao
+  condicional (`RIGHT(H6;1)=UNICHAR(8203)`). Grade comeca em H (startCol 8); G = SINALIZAÇÃO.
+- SINALIZAÇÃO (coluna L da Cronograma_Obras, G do Gantt): INTERESSE ENEL (OBSERVAÇÕES OBRA da
+  carteira; prazo simbolico, fora do indicador) e PARALISADA/CANCELADA (status). TRABALHO pintado:
+  azul = Interesse ENEL, cinza = paralisada, cinza escuro riscado = cancelada. Canceladas entram no
+  recorte (statusExcluidos vazio) so pra ficarem sinalizadas.
+- D2 (data base, padrao =TODAY()) e F2 (limite, padrao =D2+45) sao parametros do usuario: o robo
+  le os valores e devolve a formula/data intacta. Simulacao = mudar D2 e rodar o robo. Dia com varias equipes: frustrado so se
   todas frustraram. Frustrada vai com espaco no fim ("C ") -> letra vermelha via formatacao condicional.
 - Barra (verde no prazo / vermelha apos o prazo) vai do dia seguinte a 1a execucao realizada (coluna
   oculta `1ª EXECUÇÃO` = M da Cronograma_Obras, mostrada na col D do Gantt) ate a previsao; sem execucao

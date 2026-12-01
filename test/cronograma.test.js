@@ -5,6 +5,8 @@ const {
   montarGantt,
   codigoEtapa,
   resultadoExecucao,
+  sinalizacao,
+  MARCA_REALIZADA,
   indexarPlanos,
   recursoIdentificado,
   situacao,
@@ -190,4 +192,16 @@ test("indexarPlanos: frustrada so se todas as equipes do dia frustraram; 1a exec
   assert.equal(m.dias.get(d("27/11/2026")).frustrada, false);
   assert.equal(m.dias.get(d("10/12/2026")).frustrada, false);
   assert.equal(m.primeiraExec, d("27/11/2026"));
+  assert.equal(m.dias.get(d("27/11/2026")).realizada, true);
+  assert.equal(m.dias.get(d("20/11/2026")).realizada, false);
+});
+
+test("montarGantt: realizada ganha espaco de largura zero; sinalizacao ENEL/status", () => {
+  const planos = new Map([["10", { dias: new Map([[HOJE - 1, { cod: "C", realizada: true }], [HOJE, { cod: "L", frustrada: true, realizada: false }]]) }]]);
+  assert.deepEqual(montarGantt({ trabalhos: [10], planoIdx: planos, inicio: HOJE - 1, nDias: 2 }), [["C" + MARCA_REALIZADA, "L "]]);
+  const sp = ["PARALISADA", "CANCELADA"];
+  assert.equal(sinalizacao({ obsObra: "interesse  enel", status: "PROGRAMADA", statusProprio: sp }), "INTERESSE ENEL");
+  assert.equal(sinalizacao({ obsObra: "INTERESSE ENEL", status: "PARALISADA", statusProprio: sp }), "INTERESSE ENEL / PARALISADA");
+  assert.equal(sinalizacao({ obsObra: "", status: "CANCELADA", statusProprio: sp }), "CANCELADA");
+  assert.equal(sinalizacao({ obsObra: undefined, status: "", statusProprio: sp }), "");
 });
