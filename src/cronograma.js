@@ -1,0 +1,412 @@
+// ---- Etapa 4: aba Cronograma_Obras (cronologia e planejamento de conclusao das obras). ----
+//
+// Relatorio regerado a cada run a partir da Carteira_Planejador + Plan_Principal/Plan_Polidrill:
+//   - escopo: obras abertas (status nao CANCELADA e nao CONCLUIDA*) com DATA PRAZO ate hoje+janelaDias
+//     (atrasadas + que vencem na janela), ordenadas por DATA PRAZO;
+//   - PREVISAO CONCLUSAO (PLAN) = maior DATA das linhas das abas de plano com ETAPA de conclusao
+//     (CONCLUSAO, DESLIGAMENTO/CONCLUSAO), ignorando REPROG.=TRUE e linhas sem EQUIPE;
+//   - colunas manuais (PREVISAO MANUAL, RECURSO ESPECIFICO, DETALHE, RESPONSAVEL) sao lidas da propria
+//     aba ANTES de regravar e devolvidas pela chave TRABALHO, entao nao desalinham quando a lista muda.
+// Grava so VALORES (RAW). Formatacao, filtro e cores condicionais ficam fixos na aba.
+const { withRetry } = require("../lib/google");
+const { normHeader } = require("./transform");
+const { resolverColunas } = require("./colunas");
+
+const q = (name) => `'${String(name).replace(/'/g, "''")}'!`;
+const vazio = (v) => v === "" || v === null || v === undefined;
+const chave = (v) => (vazio(v) ? "" : String(v).trim());
+const MS_DIA = 86400000;
+
+// Data (dia civil no fuso tz) -> serial do Sheets (dias desde 30/12/1899).
+function serialHoje(tz = "America/Sao_Paulo", agora = new Date()) {
+  const [d, m, a] = new Intl.DateTimeFormat("pt-BR", { timeZone: tz, day: "2-digit", month: "2-digit", year: "numeric" })
+    .format(agora)
+    .split("/")
+    .map(Number);
+  return Math.round((Date.UTC(a, m - 1, d) - Date.UTC(1899, 11, 30)) / MS_DIA);
+}
+
+function serialParaTexto(s) {
+  const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(s) * MS_DIA);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${p(d.getUTCDate())}/${p(d.getUTCMonth() + 1)}/${d.getUTCFullYear()}`;
+}
+
+// Aceita serial numerico ou texto "dd/mm/aaaa"; senao null.
+function paraSerial(v) {
+  if (typeof v === "number" && isFinite(v) && v > 0) return Math.floor(v);
+  const m = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(v ?? ""));
+  if (!m) return null;
+  return Math.round((Date.UTC(+m[3], +m[2] - 1, +m[1]) - Date.UTC(1899, 11, 30)) / MS_DIA);
+}
+
+// "Desligamento / Conclusão " -> "DESLIGAMENTO/CONCLUSÃO"
+const normEtapa = (v) => normHeader(v).replace(/\s*\/\s*/g, "/");
+const simVistoria = (v) => /^sim/i.test(String(v ?? "").trim());
+const reprogramada = (v) => v === true || /^(true|verdadeiro)$/i.test(String(v ?? "").trim());
+
+// Linhas das abas de plano -> Map TRABALHO -> { conclusao, ultima, polidrill }.
+// planos = [{ rows, idx: {reprog, data, equipe, trabalho, etapa}, polidrill }]
+function indexarPlanos(planos, etapasConclusao) {
+  const etapas = new Set(etapasConclusao.map(normEtapa));
+  const out = new Map();
+  for (const p of planos) {
+    for (const r of p.rows) {
+      const k = chave(r[p.idx.trabalho]);
+      if (!k) continue;
+      const e = out.get(k) || { conclusao: null, ultima: null, polidrill: false, polidrillData: null };
+      if (p.polidrill) e.polidrill = true;
+      const data = paraSerial(r[p.idx.data]);
+      const valida = data !== null && !reprogramada(r[p.idx.reprog]) && !vazio(chave(r[p.idx.equipe]));
+      if (valida) {
+        e.ultima = e.ultima === null ? data : Math.max(e.ultima, data);
+        if (p.polidrill) e.polidrillData = e.polidrillData === null ? data : Math.max(e.polidrillData, data);
+        if (etapas.has(normEtapa(r[p.idx.etapa])))
+          e.conclusao = e.conclusao === null ? data : Math.max(e.conclusao, data);
+      }
+      out.set(k, e);
+    }
+  }
+  return out;
+}
+
+// Recurso especifico detectado pelas observacoes, vistoria e presenca na Plan_Polidrill.
+function recursoIdentificado({ obs, retroVist, lvVist, polidrill, polidrillData }) {
+  const o = String(obs ?? "").toUpperCase();
+  const r = [];
+  if (polidrill && polidrillData) r.push(`Polidrill (prog. ${serialParaTexto(polidrillData).slice(0, 5)})`);
+  else if (polidrill || /POLIDRIL/.test(o)) r.push("Polidrill");
+  if (retroVist || /\bRETRO/.test(o)) r.push("Retroescavadeira");
+  if (/FORQUILHA/.test(o)) r.push("Forquilha");
+  if (lvVist || /\bLV\b|LINHA VIVA/.test(o)) r.push("Linha viva");
+  return r.join(" | ");
+}
+
+function situacao({ prev, prazo, hoje }) {
+  if (prev === null) return "SEM PREVISÃO";
+  if (prev < hoje) return "PREVISÃO VENCIDA";
+  if (prev <= prazo) return "DENTRO DO PRAZO";
+  if (prazo < hoje) return "REGULARIZA EM " + serialParaTexto(prev);
+  return "VAI ESTOURAR O PRAZO";
+}
+
+// Cabecalho da aba (ordem = ordem das colunas). manual = preservada por TRABALHO entre runs.
+const COLUNAS = [
+  { h: "TRABALHO" },
+  { h: "CATEGORIA" },
+  { h: "STATUS EXECUÇÃO" },
+  { h: "MUNICÍPIO" },
+  { h: "DATA PRAZO" },
+  { h: "DIAS P/ PRAZO" },
+  { h: "TIPO DE PRIORIDADE" },
+  { h: "SUPERVISOR" },
+  { h: "VR MÃO DE OBRA" },
+  { h: "ÚLT. DATA PROGRAMADA" },
+  { h: "PREVISÃO CONCLUSÃO (PLAN)" },
+  { h: "PREVISÃO MANUAL", manual: true },
+  { h: "PREVISÃO CONSIDERADA" },
+  { h: "SITUAÇÃO DO PLANO" },
+  { h: "INDICAÇÕES DA VISTORIA" },
+  { h: "RECURSO IDENTIFICADO" },
+  { h: "RECURSO ESPECÍFICO", manual: true },
+  { h: "DETALHE DO RECURSO / PENDÊNCIA", manual: true },
+  { h: "RESPONSÁVEL", manual: true },
+  { h: "SOLO" },
+  { h: "OBSERVAÇÕES PLANEJAMENTO" },
+];
+const HEADER = COLUNAS.map((c) => c.h);
+const MANUAIS = COLUNAS.filter((c) => c.manual).map((c) => c.h);
+
+// carteira: { rows, idx } (idx por nome logico); planoIdx = saida de indexarPlanos;
+// manual: Map TRABALHO -> { [header]: valor }.
+function montarCronograma({ carteira, planoIdx, manual, hoje, janelaDias, statusExcluidos, prefixoConcluido }) {
+  const limite = hoje + janelaDias;
+  const excl = new Set(statusExcluidos.map(normHeader));
+  const pref = normHeader(prefixoConcluido);
+  const ix = carteira.idx;
+  const vistos = new Set();
+  const duplicados = [];
+  const itens = [];
+
+  for (const r of carteira.rows) {
+    const k = chave(r[ix.trabalho]);
+    if (!k) continue;
+    const st = normHeader(r[ix.status]);
+    if (excl.has(st) || (pref && st.startsWith(pref))) continue;
+    const prazo = paraSerial(r[ix.prazo]);
+    if (prazo === null || prazo > limite) continue;
+    if (vistos.has(k)) {
+      duplicados.push(k);
+      continue;
+    }
+    vistos.add(k);
+
+    const p = planoIdx.get(k) || { conclusao: null, ultima: null, polidrill: false, polidrillData: null };
+    const m = manual.get(k) || {};
+    const prevManual = paraSerial(m["PREVISÃO MANUAL"]);
+    const prev = p.conclusao !== null ? p.conclusao : prevManual;
+    const flags = [
+      ["Poda", ix.poda],
+      ["Cava em rocha", ix.rocha],
+      ["Retro", ix.retro],
+      ["Linha viva", ix.lv],
+      ["Desligamento", ix.desl],
+    ]
+      .filter(([, i]) => simVistoria(r[i]))
+      .map(([n]) => n);
+    const obs = r[ix.obs] ?? "";
+
+    const linha = {
+      "TRABALHO": typeof r[ix.trabalho] === "number" ? r[ix.trabalho] : k,
+      "CATEGORIA": prazo < hoje ? "ATRASADA" : "VENCE ATÉ " + serialParaTexto(limite).slice(0, 5),
+      "STATUS EXECUÇÃO": r[ix.status] ?? "",
+      "MUNICÍPIO": r[ix.municipio] ?? "",
+      "DATA PRAZO": prazo,
+      "DIAS P/ PRAZO": prazo - hoje,
+      "TIPO DE PRIORIDADE": r[ix.prioridade] ?? "",
+      "SUPERVISOR": r[ix.supervisor] ?? "",
+      "VR MÃO DE OBRA": r[ix.valor] ?? "",
+      "ÚLT. DATA PROGRAMADA": p.ultima ?? "",
+      "PREVISÃO CONCLUSÃO (PLAN)": p.conclusao ?? "",
+      "PREVISÃO MANUAL": prevManual ?? (m["PREVISÃO MANUAL"] ?? ""),
+      "PREVISÃO CONSIDERADA": prev ?? "",
+      "SITUAÇÃO DO PLANO": situacao({ prev, prazo, hoje }),
+      "INDICAÇÕES DA VISTORIA": flags.join(" | "),
+      "RECURSO IDENTIFICADO": recursoIdentificado({
+        obs,
+        retroVist: simVistoria(r[ix.retro]),
+        lvVist: simVistoria(r[ix.lv]),
+        polidrill: p.polidrill,
+        polidrillData: p.polidrillData,
+      }),
+      "RECURSO ESPECÍFICO": m["RECURSO ESPECÍFICO"] ?? "",
+      "DETALHE DO RECURSO / PENDÊNCIA": m["DETALHE DO RECURSO / PENDÊNCIA"] ?? "",
+      "RESPONSÁVEL": m["RESPONSÁVEL"] ?? "",
+      "SOLO": r[ix.solo] ?? "",
+      "OBSERVAÇÕES PLANEJAMENTO": obs,
+    };
+    itens.push({ prazo, k, linha, atrasada: prazo < hoje, prev });
+  }
+
+  itens.sort((a, b) => a.prazo - b.prazo || a.k.localeCompare(b.k));
+  const rows = itens.map((it) => HEADER.map((h) => linha0(it.linha[h])));
+
+  const atrasadas = itens.filter((i) => i.atrasada);
+  const semPrevAtrasadas = atrasadas.filter((i) => i.prev === null).length;
+  const conta = (s) => itens.filter((i) => i.linha["SITUAÇÃO DO PLANO"].startsWith(s)).length;
+  const resumo = {
+    limite,
+    total: itens.length,
+    atrasadas: atrasadas.length,
+    vencem: itens.length - atrasadas.length,
+    semPrevisao: conta("SEM PREVISÃO"),
+    vaoEstourar: conta("VAI ESTOURAR"),
+    previsaoVencida: conta("PREVISÃO VENCIDA"),
+    regularizacao: semPrevAtrasadas
+      ? `Falta previsão em ${semPrevAtrasadas} obra(s)`
+      : atrasadas.length
+        ? Math.max(...atrasadas.map((i) => i.prev))
+        : "Sem atrasadas",
+  };
+  // Manuais de obras que sairam da lista (concluidas/canceladas/prazo alterado): so pra log.
+  const saidas = [...manual.keys()].filter((k) => !vistos.has(k));
+  return { rows, resumo, duplicados, saidas };
+}
+const linha0 = (v) => (v === null || v === undefined ? "" : v);
+
+// Cabecalho/linhas 1..4 da aba.
+function blocoTopo(resumo, carimbo, hoje) {
+  return [
+    ["Cronograma de conclusão de obras: atrasadas e vencimento nos próximos 45 dias"],
+    ["Atualizado em", carimbo, "Hoje", hoje, "Limite", resumo.limite, "Obras no recorte", resumo.total],
+    [
+      "Atrasadas", resumo.atrasadas,
+      "Vencem até o limite", resumo.vencem,
+      "Sem previsão", resumo.semPrevisao,
+      "Vão estourar o prazo", resumo.vaoEstourar,
+      "Previsão vencida", resumo.previsaoVencida,
+      "Regularização das atrasadas até", resumo.regularizacao,
+    ],
+    [
+      "Gerado pelo robô a partir da Carteira_Planejador e da Plan_Principal/Plan_Polidrill (previsão = maior data com ETAPA de conclusão). " +
+        "Colunas amarelas são manuais e ficam guardadas por TRABALHO. Dias negativos = dias de atraso.",
+    ],
+  ];
+}
+
+// ----------------------------------------------------------------- I/O
+
+async function lerAba(sheets, spreadsheetId, aba, headerRow) {
+  const r = await withRetry(
+    () =>
+      sheets.spreadsheets.values.get({
+        spreadsheetId,
+        range: `${q(aba)}A${headerRow}:ZZ`,
+        valueRenderOption: "UNFORMATTED_VALUE",
+        dateTimeRenderOption: "SERIAL_NUMBER",
+      }),
+    { label: `cronograma-get-${aba}` }
+  );
+  const v = r.data.values || [];
+  return { header: v[0] || [], rows: v.slice(1) };
+}
+
+// nomes logicos -> indice 0-based. Carteira: resolverColunas (erro se faltar/duplicar).
+// Abas de plano: primeira ocorrencia (Plan_Principal tem "TRABALHO" em K e de novo em BF).
+function indices(header, mapa, ctx, { primeira = false } = {}) {
+  const out = {};
+  if (primeira) {
+    const h = header.map(normHeader);
+    const falta = [];
+    for (const [k, nome] of Object.entries(mapa)) {
+      out[k] = h.indexOf(normHeader(nome));
+      if (out[k] < 0) falta.push(nome);
+    }
+    if (falta.length) throw new Error(`[colunas ${ctx}] cabecalho nao bate. Faltando: ${falta.join(" | ")}. Nada foi gravado.`);
+    return out;
+  }
+  const pos = resolverColunas(header, Object.values(mapa), ctx);
+  for (const [k, nome] of Object.entries(mapa)) out[k] = pos[nome] - 1;
+  return out;
+}
+
+async function atualizarCronograma(sheets, cfg, { dryRun, stampNow }) {
+  const cc = cfg.cronograma;
+  if (!cc || !cc.enabled) return;
+  const id = cc.spreadsheetId;
+  const hoje = serialHoje(cfg.timezone);
+
+  const cart = await lerAba(sheets, id, cc.carteira.sheet, cc.carteira.headerRow);
+  const carteira = { rows: cart.rows, idx: indices(cart.header, cc.carteira.colunas, "cronograma/carteira") };
+
+  const planos = [];
+  for (const p of cc.planos) {
+    const a = await lerAba(sheets, id, p.sheet, p.headerRow);
+    planos.push({ rows: a.rows, idx: indices(a.header, cc.planoColunas, `cronograma/${p.sheet}`, { primeira: true }), polidrill: !!p.polidrill });
+  }
+  const planoIdx = indexarPlanos(planos, cc.etapasConclusao);
+
+  // Manuais atuais da propria aba (pode estar vazia na 1a vez).
+  const atual = await lerAba(sheets, id, cc.sheet, cc.headerRow);
+  const manual = new Map();
+  const hAtual = atual.header.map(normHeader);
+  const iTrab = hAtual.indexOf(normHeader("TRABALHO"));
+  if (iTrab >= 0) {
+    const iMan = MANUAIS.map((h) => [h, hAtual.indexOf(normHeader(h))]).filter(([, i]) => i >= 0);
+    for (const r of atual.rows) {
+      const k = chave(r[iTrab]);
+      if (!k) continue;
+      const m = {};
+      let algum = false;
+      for (const [h, i] of iMan) {
+        if (!vazio(r[i])) {
+          m[h] = r[i];
+          algum = true;
+        }
+      }
+      if (algum) manual.set(k, m);
+    }
+  }
+
+  const { rows, resumo, duplicados, saidas } = montarCronograma({
+    carteira,
+    planoIdx,
+    manual,
+    hoje,
+    janelaDias: Number(cc.janelaDias) || 45,
+    statusExcluidos: cc.statusExcluidos,
+    prefixoConcluido: cc.prefixoConcluido,
+  });
+  console.log(
+    `[cronograma] ${resumo.total} obra(s): ${resumo.atrasadas} atrasada(s), ${resumo.vencem} vencem ate ${serialParaTexto(resumo.limite)}; ` +
+      `${resumo.semPrevisao} sem previsao; ${manual.size} TRABALHO com dado manual.`
+  );
+  if (duplicados.length) console.warn(`[cronograma] TRABALHO duplicado na carteira (vale a 1a linha): ${[...new Set(duplicados)].join(", ")}`);
+  if (saidas.length) console.log(`[cronograma] sairam do recorte com dado manual (descartado): ${saidas.join(", ")}`);
+
+  if (dryRun) {
+    console.log(`[dry-run] cronograma 1a linha: ${JSON.stringify(rows[0] || [])}`);
+    return;
+  }
+
+  const a1 = q(cc.sheet);
+  const fim = cc.startRow + rows.length - 1;
+  const largura = HEADER.length;
+  const ultimaCol = String.fromCharCode(64 + largura); // ate Z (21 col = U)
+
+  // Grade suficiente.
+  const meta = await withRetry(
+    () => sheets.spreadsheets.get({ spreadsheetId: id, fields: "sheets.properties(sheetId,title,gridProperties.rowCount)" }),
+    { label: "cronograma-meta" }
+  );
+  const props = meta.data.sheets.map((s) => s.properties).find((p) => p.title === cc.sheet);
+  if (!props) throw new Error(`[cronograma] aba "${cc.sheet}" nao encontrada.`);
+  const falta = fim - props.gridProperties.rowCount;
+  if (falta > 0)
+    await withRetry(
+      () =>
+        sheets.spreadsheets.batchUpdate({
+          spreadsheetId: id,
+          requestBody: { requests: [{ appendDimension: { sheetId: props.sheetId, dimension: "ROWS", length: falta + 20 } }] },
+        }),
+      { label: "cronograma-append" }
+    );
+
+  await withRetry(
+    () => sheets.spreadsheets.values.clear({ spreadsheetId: id, range: `${a1}A1:${ultimaCol}` }),
+    { label: "cronograma-clear" }
+  );
+  const data = [
+    { range: `${a1}A1`, values: blocoTopo(resumo, stampNow(cfg.timezone), hoje) },
+    { range: `${a1}A${cc.headerRow}`, values: [HEADER] },
+  ];
+  if (rows.length) data.push({ range: `${a1}A${cc.startRow}`, values: rows });
+  await withRetry(
+    () => sheets.spreadsheets.values.batchUpdate({ spreadsheetId: id, requestBody: { valueInputOption: "RAW", data } }),
+    { label: "cronograma-write" }
+  );
+  // Reaplica formatos de numero (colar/digitar por cima costuma apagar). Colunas por posicao no HEADER.
+  const fmt = (r1, r2, c1, c2, numberFormat) => ({
+    repeatCell: {
+      range: { sheetId: props.sheetId, startRowIndex: r1, endRowIndex: r2, startColumnIndex: c1, endColumnIndex: c2 },
+      cell: { userEnteredFormat: { numberFormat } },
+      fields: "userEnteredFormat.numberFormat",
+    },
+  });
+  const DATA = { type: "DATE", pattern: "dd/MM/yyyy" };
+  const c = (h) => HEADER.indexOf(h);
+  const r0 = cc.startRow - 1;
+  const r1 = Math.max(fim, cc.startRow);
+  await withRetry(
+    () =>
+      sheets.spreadsheets.batchUpdate({
+        spreadsheetId: id,
+        requestBody: {
+          requests: [
+            fmt(1, 2, 3, 4, DATA),
+            fmt(1, 2, 5, 6, DATA),
+            fmt(2, 3, 11, 12, DATA),
+            fmt(r0, r1, c("DATA PRAZO"), c("DATA PRAZO") + 1, DATA),
+            fmt(r0, r1, c("DIAS P/ PRAZO"), c("DIAS P/ PRAZO") + 1, { type: "NUMBER", pattern: "0" }),
+            fmt(r0, r1, c("VR MÃO DE OBRA"), c("VR MÃO DE OBRA") + 1, { type: "CURRENCY", pattern: "[$R$ -416]#,##0.00" }),
+            fmt(r0, r1, c("ÚLT. DATA PROGRAMADA"), c("PREVISÃO CONSIDERADA") + 1, DATA),
+          ],
+        },
+      }),
+    { label: "cronograma-formatos" }
+  );
+  console.log(`[cronograma] gravado ${rows.length} linha(s) em ${cc.sheet}.`);
+}
+
+module.exports = {
+  atualizarCronograma,
+  montarCronograma,
+  indexarPlanos,
+  recursoIdentificado,
+  situacao,
+  serialHoje,
+  serialParaTexto,
+  paraSerial,
+  HEADER,
+  MANUAIS,
+};

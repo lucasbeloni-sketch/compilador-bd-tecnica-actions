@@ -41,24 +41,78 @@
     "startRow": 6,
     "keyHeader": "TRABALHO",
     "map": [
-      { "from": "TRABALHO", "to": "TRABALHO" },
-      { "from": "PROJETO_INVESTIMENTO", "to": "PROJETO_INVESTIMENTO" },
-      { "from": "NUM_SOB", "to": "OS" },
-      { "from": "MUNICIPIO", "to": "MUNICÍPIO" },
-      { "from": "ENDERECO", "to": "ENDEREÇO" },
-      { "from": "VR_MAO_DE_OBRA", "to": "VR_MAO_DE_OBRA" },
-      { "from": "TOTAL_MT", "to": "TOTAL_MT" },
-      { "from": "TOTAL_BT", "to": "TOTAL_BT" },
-      { "from": "QTDE_TRAFOS", "to": "QTDE_TRAFOS" },
-      { "from": "QTDE_POSTES", "to": "TOTAL PT" },
-      { "from": "DATA_ACEITE", "to": "DATA_ACEITE" },
-      { "from": "CLIENTE", "to": "CLIENTE" },
-      { "from": "VALOR_A_PAGAR", "to": "VALOR_A_PAGAR" },
-      { "from": "INSPETOR", "to": "INSPETOR" },
-      { "from": "DATA_DESPACHO", "to": "DATA_DESPACHO" },
-      { "from": "LATITUDE", "to": "LATITUDE" },
-      { "from": "LONGITUDE", "to": "LONGITUDE" },
-      { "from": "PRAZO_EXECUCAO", "to": "PRAZO_EXECUCAO" }
+      {
+        "from": "TRABALHO",
+        "to": "TRABALHO"
+      },
+      {
+        "from": "PROJETO_INVESTIMENTO",
+        "to": "PROJETO_INVESTIMENTO"
+      },
+      {
+        "from": "NUM_SOB",
+        "to": "OS"
+      },
+      {
+        "from": "MUNICIPIO",
+        "to": "MUNICÍPIO"
+      },
+      {
+        "from": "ENDERECO",
+        "to": "ENDEREÇO"
+      },
+      {
+        "from": "VR_MAO_DE_OBRA",
+        "to": "VR_MAO_DE_OBRA"
+      },
+      {
+        "from": "TOTAL_MT",
+        "to": "TOTAL_MT"
+      },
+      {
+        "from": "TOTAL_BT",
+        "to": "TOTAL_BT"
+      },
+      {
+        "from": "QTDE_TRAFOS",
+        "to": "QTDE_TRAFOS"
+      },
+      {
+        "from": "QTDE_POSTES",
+        "to": "TOTAL PT"
+      },
+      {
+        "from": "DATA_ACEITE",
+        "to": "DATA_ACEITE"
+      },
+      {
+        "from": "CLIENTE",
+        "to": "CLIENTE"
+      },
+      {
+        "from": "VALOR_A_PAGAR",
+        "to": "VALOR_A_PAGAR"
+      },
+      {
+        "from": "INSPETOR",
+        "to": "INSPETOR"
+      },
+      {
+        "from": "DATA_DESPACHO",
+        "to": "DATA_DESPACHO"
+      },
+      {
+        "from": "LATITUDE",
+        "to": "LATITUDE"
+      },
+      {
+        "from": "LONGITUDE",
+        "to": "LONGITUDE"
+      },
+      {
+        "from": "PRAZO_EXECUCAO",
+        "to": "PRAZO_EXECUCAO"
+      }
     ],
     "stampHeader": "Log",
     "stampSuffix": " - Entrada na Carteira-Planejador",
@@ -139,6 +193,62 @@
       "lonHeader": "LONGITUDE",
       "outHeader": "SOLO",
       "fusoUtm": 24
+    }
+  },
+  "_cronograma": "Etapa 4: aba Cronograma_Obras (relatorio de obras atrasadas + que vencem em janelaDias). Escopo = Carteira_Planejador com status fora de statusExcluidos e sem prefixo prefixoConcluido e DATA PRAZO <= hoje+janelaDias. Previsao (PLAN) = maior DATA nas abas de planos com ETAPA em etapasConclusao (ignora REPROG.=TRUE e linha sem EQUIPE). Colunas manuais (PREVISAO MANUAL, RECURSO ESPECIFICO, DETALHE..., RESPONSAVEL) sao lidas antes e devolvidas por TRABALHO. Colunas por NOME de cabecalho. enabled=false desliga.",
+  "cronograma": {
+    "enabled": true,
+    "spreadsheetId": "1-pTrlIfq4k11cH1rFSz4QOCAZ87ozRHAylcJqOAwRWQ",
+    "sheet": "Cronograma_Obras",
+    "headerRow": 5,
+    "startRow": 6,
+    "janelaDias": 45,
+    "statusExcluidos": [
+      "CANCELADA"
+    ],
+    "prefixoConcluido": "CONC",
+    "etapasConclusao": [
+      "CONCLUSÃO",
+      "DESLIGAMENTO/CONCLUSÃO"
+    ],
+    "carteira": {
+      "sheet": "Carteira_Planejador",
+      "headerRow": 5,
+      "colunas": {
+        "trabalho": "TRABALHO",
+        "status": "STATUS EXECUÇÃO",
+        "municipio": "MUNICÍPIO",
+        "prazo": "DATA PRAZO",
+        "prioridade": "TIPO DE PRIORIDADE",
+        "supervisor": "Supervisor",
+        "valor": "VR_MAO_DE_OBRA",
+        "obs": "OBSERVAÇÕES PLANEJAMENTO",
+        "solo": "SOLO",
+        "poda": "Poda",
+        "rocha": "Cava em Rocha",
+        "retro": "Retro",
+        "lv": "Linha Viva",
+        "desl": "Desligamento"
+      }
+    },
+    "planos": [
+      {
+        "sheet": "Plan_Principal",
+        "headerRow": 5,
+        "polidrill": false
+      },
+      {
+        "sheet": "Plan_Polidrill",
+        "headerRow": 5,
+        "polidrill": true
+      }
+    ],
+    "planoColunas": {
+      "reprog": "REPROG.",
+      "data": "DATA",
+      "equipe": "EQUIPE",
+      "trabalho": "TRABALHO",
+      "etapa": "ETAPA"
     }
   }
 }
