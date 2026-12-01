@@ -144,8 +144,13 @@ function recursoIdentificado({ obs, retroVist, lvVist, polidrillData, hoje }) {
   return r.join(", ");
 }
 
-function situacao({ prev, prazo, hoje }) {
-  if (prev === null) return "SEM PREVISÃO";
+// statusProprio: status que ja explica a falta de previsao (PARALISADA/CANCELADA) -> vira a SITUAÇÃO.
+function situacao({ prev, prazo, hoje, status = "", statusProprio = [] }) {
+  if (prev === null) {
+    const st = normHeader(status);
+    if (st && statusProprio.map(normHeader).includes(st)) return String(status).trim().toUpperCase();
+    return "SEM PREVISÃO";
+  }
   if (prev < hoje) return "PREVISÃO VENCIDA";
   if (prev <= prazo) return "DENTRO DO PRAZO";
   if (prazo < hoje) return "REGULARIZA EM " + serialParaTexto(prev);
@@ -179,8 +184,9 @@ const MANUAIS = COLUNAS.filter((c) => c.manual).map((c) => c.h);
 
 // carteira: { rows, idx } (idx por nome logico); planoIdx = saida de indexarPlanos;
 // manual: Map TRABALHO -> { [header]: valor }.
-function montarCronograma({ carteira, planoIdx, manual, hoje, janelaDias, statusExcluidos, prefixoConcluido }) {
-  const limite = hoje + janelaDias;
+// limite: data final do recorte (F2 da aba; padrao hoje + janelaDias).
+function montarCronograma({ carteira, planoIdx, manual, hoje, limite, janelaDias = 45, statusExcluidos, prefixoConcluido, statusProprio = [] }) {
+  if (limite === undefined || limite === null) limite = hoje + janelaDias;
   const excl = new Set(statusExcluidos.map(normHeader));
   const pref = normHeader(prefixoConcluido);
   const ix = carteira.idx;
@@ -217,7 +223,7 @@ function montarCronograma({ carteira, planoIdx, manual, hoje, janelaDias, status
       "DATA PRAZO": prazo,
       "DIAS P/ PRAZO": prazo - hoje,
       "PREVISÃO DE CONCLUSÃO": prev ?? "",
-      "SITUAÇÃO": situacao({ prev, prazo, hoje }),
+      "SITUAÇÃO": situacao({ prev, prazo, hoje, status: r[ix.status], statusProprio }),
       "RECURSO NECESSÁRIO": recursoIdentificado({
         obs,
         retroVist: simVistoria(r[ix.retro]),
@@ -229,16 +235,19 @@ function montarCronograma({ carteira, planoIdx, manual, hoje, janelaDias, status
       "ORIGEM DA PREVISÃO": p.conclusao !== null ? ORIGEM_PLAN : prevManual !== null ? ORIGEM_MANUAL : "",
       "1ª EXECUÇÃO": p.primeiraExec ?? "",
     };
-    itens.push({ prazo, k, linha, atrasada: prazo < hoje, prev });
+    itens.push({ prazo, k, linha, atrasada: prazo < hoje, prev, semPrev: linha["SITUAÇÃO"] === "SEM PREVISÃO" });
   }
 
   itens.sort((a, b) => a.prazo - b.prazo || a.k.localeCompare(b.k));
   const rows = itens.map((it) => HEADER.map((h) => linha0(it.linha[h])));
 
   const atrasadas = itens.filter((i) => i.atrasada);
-  const semPrevAtrasadas = atrasadas.filter((i) => i.prev === null).length;
+  // Paralisada/cancelada sem previsao nao trava a data de regularizacao (situacao propria).
+  const semPrevAtrasadas = atrasadas.filter((i) => i.semPrev).length;
+  const comPrev = atrasadas.filter((i) => i.prev !== null);
   const conta = (s) => itens.filter((i) => i.linha["SITUAÇÃO"].startsWith(s)).length;
   const resumo = {
+    hoje,
     limite,
     total: itens.length,
     atrasadas: atrasadas.length,
@@ -248,9 +257,11 @@ function montarCronograma({ carteira, planoIdx, manual, hoje, janelaDias, status
     previsaoVencida: conta("PREVISÃO VENCIDA"),
     regularizacao: semPrevAtrasadas
       ? `Falta previsão em ${semPrevAtrasadas} obra(s)`
-      : atrasadas.length
-        ? Math.max(...atrasadas.map((i) => i.prev))
-        : "Sem atrasadas",
+      : comPrev.length
+        ? Math.max(...comPrev.map((i) => i.prev))
+        : atrasadas.length
+          ? "Sem previsão"
+          : "Sem atrasadas",
   };
   // Manuais de obras que sairam da lista (concluidas/canceladas/prazo alterado): so pra log.
   const saidas = [...manual.keys()].filter((k) => !vistos.has(k));
@@ -259,10 +270,12 @@ function montarCronograma({ carteira, planoIdx, manual, hoje, janelaDias, status
 const linha0 = (v) => (v === null || v === undefined ? "" : v);
 
 // Cabecalho/linhas 1..4 da aba.
-function blocoTopo(resumo, carimbo, hoje) {
+// D2 (data base) e F2 (limite) ficam null: sao parametros do usuario, regravados a parte.
+function blocoTopo(resumo, carimbo) {
+  const dias = resumo.limite - resumo.hoje;
   return [
-    ["Cronograma de conclusão de obras: atrasadas e vencimento nos próximos 45 dias"],
-    ["Atualizado em", carimbo, "Hoje", hoje, "Limite", resumo.limite, "Obras no recorte", resumo.total],
+    [`Cronograma de conclusão de obras: atrasadas e vencimento nos próximos ${dias} dias`],
+    ["Atualizado em", carimbo, "Data base", null, "Limite", null, "Obras no recorte", resumo.total],
     [
       "Atrasadas", resumo.atrasadas,
       "Vencem até o limite", resumo.vencem,
@@ -310,11 +323,42 @@ function indices(header, mapa, ctx, { primeira = false } = {}) {
   return out;
 }
 
+// D2 = data base (padrao =TODAY()), F2 = limite (padrao =D2+janela). Celulas do usuario: o robo le o
+// valor calculado e devolve a formula/data intacta depois de regravar a aba. Vazia -> padrao.
+async function lerParametros(sheets, id, aba, janelaDias) {
+  const get = (render) =>
+    withRetry(
+      () =>
+        sheets.spreadsheets.values.batchGet({
+          spreadsheetId: id,
+          ranges: [`${q(aba)}D2`, `${q(aba)}F2`],
+          valueRenderOption: render,
+          dateTimeRenderOption: "SERIAL_NUMBER",
+        }),
+      { label: `cronograma-param-${render}` }
+    );
+  const cel = (r, i) => ((r.data.valueRanges[i].values || [])[0] || [])[0];
+  const fx = await get("FORMULA");
+  const val = await get("UNFORMATTED_VALUE");
+  const hojeFx = vazio(cel(fx, 0)) ? "=TODAY()" : cel(fx, 0);
+  const limiteFx = vazio(cel(fx, 1)) ? `=D2+${janelaDias}` : cel(fx, 1);
+  const num = (v) => (typeof v === "number" ? Math.floor(v) : paraSerial(v));
+  return {
+    hojeFx,
+    limiteFx,
+    hojeVal: vazio(cel(fx, 0)) ? null : num(cel(val, 0)),
+    limiteVal: vazio(cel(fx, 1)) ? null : num(cel(val, 1)),
+  };
+}
+
 async function atualizarCronograma(sheets, cfg, { dryRun, stampNow }) {
   const cc = cfg.cronograma;
   if (!cc || !cc.enabled) return;
   const id = cc.spreadsheetId;
-  const hoje = serialHoje(cfg.timezone);
+  const janelaDias = Number(cc.janelaDias) || 45;
+  const param = await lerParametros(sheets, id, cc.sheet, janelaDias);
+  const hoje = param.hojeVal ?? serialHoje(cfg.timezone);
+  const limite = param.limiteVal ?? hoje + janelaDias;
 
   const cart = await lerAba(sheets, id, cc.carteira.sheet, cc.carteira.headerRow);
   const carteira = { rows: cart.rows, idx: indices(cart.header, cc.carteira.colunas, "cronograma/carteira") };
@@ -355,10 +399,13 @@ async function atualizarCronograma(sheets, cfg, { dryRun, stampNow }) {
     planoIdx,
     manual,
     hoje,
-    janelaDias: Number(cc.janelaDias) || 45,
+    limite,
+    janelaDias,
     statusExcluidos: cc.statusExcluidos,
     prefixoConcluido: cc.prefixoConcluido,
+    statusProprio: cc.statusSituacaoPropria || [],
   });
+  console.log(`[cronograma] data base ${serialParaTexto(hoje)} (D2 ${param.hojeFx}), limite ${serialParaTexto(limite)} (F2 ${param.limiteFx}).`);
   console.log(
     `[cronograma] ${resumo.total} obra(s): ${resumo.atrasadas} atrasada(s), ${resumo.vencem} vencem ate ${serialParaTexto(resumo.limite)}; ` +
       `${resumo.semPrevisao} sem previsao; ${manual.size} TRABALHO com dado manual.`
@@ -399,13 +446,28 @@ async function atualizarCronograma(sheets, cfg, { dryRun, stampNow }) {
     { label: "cronograma-clear" }
   );
   const data = [
-    { range: `${a1}A1`, values: blocoTopo(resumo, stampNow(cfg.timezone), hoje) },
+    { range: `${a1}A1`, values: blocoTopo(resumo, stampNow(cfg.timezone)) },
     { range: `${a1}A${cc.headerRow}`, values: [HEADER] },
   ];
   if (rows.length) data.push({ range: `${a1}A${cc.startRow}`, values: rows });
   await withRetry(
     () => sheets.spreadsheets.values.batchUpdate({ spreadsheetId: id, requestBody: { valueInputOption: "RAW", data } }),
     { label: "cronograma-write" }
+  );
+  // Parametros do usuario voltam como estavam (formula ou data digitada).
+  await withRetry(
+    () =>
+      sheets.spreadsheets.values.batchUpdate({
+        spreadsheetId: id,
+        requestBody: {
+          valueInputOption: "USER_ENTERED",
+          data: [
+            { range: `${a1}D2`, values: [[param.hojeFx]] },
+            { range: `${a1}F2`, values: [[param.limiteFx]] },
+          ],
+        },
+      }),
+    { label: "cronograma-param" }
   );
   // Reaplica formatos de numero (colar/digitar por cima costuma apagar). Colunas por posicao no HEADER.
   const fmt = (r1, r2, c1, c2, numberFormat) => ({

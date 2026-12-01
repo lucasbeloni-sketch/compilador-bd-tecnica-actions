@@ -69,6 +69,11 @@ test("situacao", () => {
   assert.equal(situacao({ prev: HOJE + 3, prazo: HOJE + 5, hoje: HOJE }), "DENTRO DO PRAZO");
   assert.equal(situacao({ prev: HOJE + 3, prazo: HOJE - 10, hoje: HOJE }), "REGULARIZA EM 04/12/2026");
   assert.equal(situacao({ prev: HOJE + 9, prazo: HOJE + 5, hoje: HOJE }), "VAI ESTOURAR O PRAZO");
+  const sp = ["PARALISADA", "CANCELADA"];
+  assert.equal(situacao({ prev: null, prazo: HOJE, hoje: HOJE, status: "Paralisada ", statusProprio: sp }), "PARALISADA");
+  assert.equal(situacao({ prev: null, prazo: HOJE, hoje: HOJE, status: "CANCELADA", statusProprio: sp }), "CANCELADA");
+  assert.equal(situacao({ prev: null, prazo: HOJE, hoje: HOJE, status: "PROGRAMADA", statusProprio: sp }), "SEM PREVISÃO");
+  assert.equal(situacao({ prev: HOJE + 3, prazo: HOJE + 5, hoje: HOJE, status: "PARALISADA", statusProprio: sp }), "DENTRO DO PRAZO");
 });
 
 test("montarCronograma: escopo, ordem, previsao (programacao x manual) e obs por TRABALHO", () => {

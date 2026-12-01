@@ -207,6 +207,10 @@
       "CANCELADA"
     ],
     "prefixoConcluido": "CONC",
+    "statusSituacaoPropria": [
+      "PARALISADA",
+      "CANCELADA"
+    ],
     "etapasConclusao": [
       "CONCLUSÃO",
       "DESLIGAMENTO/CONCLUSÃO"
