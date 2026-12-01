@@ -2,6 +2,8 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 const {
   montarCronograma,
+  montarGantt,
+  codigoEtapa,
   indexarPlanos,
   recursoIdentificado,
   situacao,
@@ -40,10 +42,14 @@ test("indexarPlanos: conclusao = maior data com etapa de conclusao; ignora REPRO
     ],
     ["CONCLUSÃO", "DESLIGAMENTO/CONCLUSÃO"]
   );
-  assert.deepEqual(m.get("111"), { conclusao: d("10/12/2026"), ultima: d("10/12/2026"), polidrill: false, polidrillData: null });
+  const t111 = m.get("111");
+  assert.equal(t111.conclusao, d("10/12/2026"));
+  assert.equal(t111.ultima, d("10/12/2026"));
+  assert.deepEqual([...t111.dias], [[d("05/12/2026"), "I"], [d("10/12/2026"), "C"]]); // reprog/sem equipe fora
   assert.equal(m.get("222").conclusao, d("15/12/2026"));
   assert.equal(m.get("333").conclusao, null);
-  assert.deepEqual(m.get("444"), { conclusao: null, ultima: d("03/12/2026"), polidrill: true, polidrillData: d("03/12/2026") });
+  assert.equal(m.get("444").polidrillData, d("03/12/2026"));
+  assert.deepEqual([...m.get("444").dias], [[d("03/12/2026"), "P"]]);
 });
 
 test("recursoIdentificado: Polidrill so se futura ou citada; obs e vistoria", () => {
@@ -118,4 +124,36 @@ test("montarCronograma: escopo, ordem, previsao (programacao x manual) e obs por
   assert.equal(r.resumo.atrasadas, 1);
   assert.equal(r.resumo.vencem, 3);
   assert.equal(r.resumo.regularizacao, HOJE + 20);
+});
+
+test("codigoEtapa: etapas da Plan_Principal/Polidrill", () => {
+  assert.equal(codigoEtapa("ESCAVAÇÃO/IMPLANTAÇÃO", false), "I");
+  assert.equal(codigoEtapa("IMPLANTAÇÃO", false), "I");
+  assert.equal(codigoEtapa("ESCAVAÇÃO/IMPLANTAÇÃO/LANÇAMENTO", false), "IL");
+  assert.equal(codigoEtapa("LANÇAMENTO DE CABO", false), "L");
+  assert.equal(codigoEtapa("CONCLUSÃO", false), "C");
+  assert.equal(codigoEtapa("Desligamento / Conclusão", false), "C");
+  assert.equal(codigoEtapa("ESCAVAÇÃO", true), "P");
+  assert.equal(codigoEtapa("", false), "?");
+});
+
+test("indexarPlanos: mesmo dia com 2 etapas fica a mais avancada", () => {
+  const d = paraSerial("05/12/2026");
+  const m = indexarPlanos(
+    [
+      { rows: [[false, d, "EQ", 1, "CONCLUSÃO"]], idx: planoIdx, polidrill: false },
+      { rows: [[false, d, "POL", 1, "ESCAVAÇÃO"]], idx: planoIdx, polidrill: true },
+    ],
+    ["CONCLUSÃO"]
+  );
+  assert.equal(m.get("1").dias.get(d), "C");
+});
+
+test("montarGantt: grade por obra a partir do inicio, fora da janela ignorado", () => {
+  const ini = HOJE - 2;
+  const planos = new Map([
+    ["10", { dias: new Map([[HOJE - 3, "I"], [HOJE, "L"], [HOJE + 2, "C"]]) }],
+  ]);
+  const g = montarGantt({ trabalhos: [10, 20], planoIdx: planos, inicio: ini, nDias: 5 });
+  assert.deepEqual(g, [["", "", "L", "", "C"], ["", "", "", "", ""]]);
 });

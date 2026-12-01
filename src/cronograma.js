@@ -45,7 +45,33 @@ const normEtapa = (v) => normHeader(v).replace(/\s*\/\s*/g, "/");
 const simVistoria = (v) => /^sim/i.test(String(v ?? "").trim());
 const reprogramada = (v) => v === true || /^(true|verdadeiro)$/i.test(String(v ?? "").trim());
 
-// Linhas das abas de plano -> Map TRABALHO -> { conclusao, ultima, polidrill }.
+// Codigo curto da etapa pro Gantt (cabe numa coluna de 20px). Mesmo dia com 2 etapas: vale a
+// primeira de PRIORIDADE_ETAPA (a mais avancada).
+const PRIORIDADE_ETAPA = ["C", "L", "IL", "I", "P", "?"];
+function codigoEtapa(etapa, polidrill) {
+  if (polidrill) return "P";
+  const e = normEtapa(etapa);
+  if (e.includes("CONCLUS")) return "C";
+  const imp = e.includes("ESCAV") || e.includes("IMPLANT");
+  const lan = e.includes("LANÇ") || e.includes("LANC");
+  if (imp && lan) return "IL";
+  if (lan) return "L";
+  if (imp) return "I";
+  return "?";
+}
+
+// Grade do Gantt: 1 linha por obra (mesma ordem da aba Cronograma_Obras), 1 coluna por dia a partir
+// de inicio; celula = codigo da etapa programada naquele dia, ou "".
+function montarGantt({ trabalhos, planoIdx, inicio, nDias }) {
+  return trabalhos.map((t) => {
+    const dias = (planoIdx.get(chave(t)) || {}).dias;
+    const linha = new Array(nDias).fill("");
+    if (dias) for (const [d, cod] of dias) if (d >= inicio && d < inicio + nDias) linha[d - inicio] = cod;
+    return linha;
+  });
+}
+
+// Linhas das abas de plano -> Map TRABALHO -> { conclusao, ultima, polidrill, polidrillData, dias }.
 // planos = [{ rows, idx: {reprog, data, equipe, trabalho, etapa}, polidrill }]
 function indexarPlanos(planos, etapasConclusao) {
   const etapas = new Set(etapasConclusao.map(normEtapa));
@@ -59,6 +85,10 @@ function indexarPlanos(planos, etapasConclusao) {
       const data = paraSerial(r[p.idx.data]);
       const valida = data !== null && !reprogramada(r[p.idx.reprog]) && !vazio(chave(r[p.idx.equipe]));
       if (valida) {
+        if (!e.dias) e.dias = new Map();
+        const cod = codigoEtapa(r[p.idx.etapa], p.polidrill);
+        const ant = e.dias.get(data);
+        if (!ant || PRIORIDADE_ETAPA.indexOf(cod) < PRIORIDADE_ETAPA.indexOf(ant)) e.dias.set(data, cod);
         e.ultima = e.ultima === null ? data : Math.max(e.ultima, data);
         if (p.polidrill) e.polidrillData = e.polidrillData === null ? data : Math.max(e.polidrillData, data);
         if (etapas.has(normEtapa(r[p.idx.etapa])))
@@ -374,11 +404,48 @@ async function atualizarCronograma(sheets, cfg, { dryRun, stampNow }) {
     { label: "cronograma-formatos" }
   );
   console.log(`[cronograma] gravado ${rows.length} linha(s) em ${cc.sheet}.`);
+
+  await atualizarGantt(sheets, cfg, { rows, planoIdx, hoje });
+}
+
+// Etapa 4b: grade de etapas da aba Gantt_Obras. As colunas A:E e o cabecalho de datas sao formulas
+// na propria aba (lendo a Cronograma_Obras); o robo so preenche a grade de dias com o codigo da etapa.
+// O 1o dia da grade (formula na aba) tem que ser hoje - diasAntes, igual ao usado aqui.
+async function atualizarGantt(sheets, cfg, { rows, planoIdx, hoje }) {
+  const g = cfg.cronograma.gantt;
+  if (!g || !g.enabled) return;
+  const id = cfg.cronograma.spreadsheetId;
+  const inicio = hoje - (Number(g.diasAntes) || 0);
+  const nDias = Number(g.nDias);
+  const grade = montarGantt({ trabalhos: rows.map((r) => r[0]), planoIdx, inicio, nDias });
+  const { numToCol } = require("./carteira");
+  const c1 = numToCol(g.startCol);
+  const c2 = numToCol(g.startCol + nDias - 1);
+  const a1 = q(g.sheet);
+  await withRetry(
+    () => sheets.spreadsheets.values.clear({ spreadsheetId: id, range: `${a1}${c1}${g.startRow}:${c2}` }),
+    { label: "gantt-clear" }
+  );
+  if (grade.length)
+    await withRetry(
+      () =>
+        sheets.spreadsheets.values.update({
+          spreadsheetId: id,
+          range: `${a1}${c1}${g.startRow}`,
+          valueInputOption: "RAW",
+          requestBody: { values: grade },
+        }),
+      { label: "gantt-write" }
+    );
+  const marcados = grade.reduce((n, l) => n + l.filter(Boolean).length, 0);
+  console.log(`[gantt] ${grade.length} linha(s) x ${nDias} dia(s) a partir de ${serialParaTexto(inicio)}; ${marcados} dia(s) com etapa.`);
 }
 
 module.exports = {
   atualizarCronograma,
   montarCronograma,
+  montarGantt,
+  codigoEtapa,
   indexarPlanos,
   recursoIdentificado,
   situacao,

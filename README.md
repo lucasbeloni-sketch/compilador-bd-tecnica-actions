@@ -134,3 +134,13 @@ a cada run (depois da etapa 3) na aba `Cronograma_Obras` da planilha de Juazeiro
 - `OBSERVACOES` e a previsao manual sao lidas antes de regravar e devolvidas pela chave TRABALHO.
 - Grava so valores (RAW) + reaplica formatos de numero; cores, filtro e validacao ficam na aba.
 - Plan_Principal tem dois cabecalhos TRABALHO (K e BF): vale o primeiro.
+
+### Etapa 4b: Gantt_Obras
+
+Aba `Gantt_Obras`: colunas A:E e cabecalho de datas sao FORMULAS na aba (leem a Cronograma_Obras;
+F4 = hoje - 14). O robo preenche so a grade F6:CQ (90 dias, bloco `cronograma.gantt`) com o codigo da
+etapa programada em cada dia (Plan_Principal/Plan_Polidrill, ignorando REPROG.=TRUE e sem EQUIPE):
+P Polidrill, I escavacao/implantacao, IL implantacao+lancamento, L lancamento de cabo, C conclusao,
+? etapa desconhecida. Mesmo dia com 2 etapas: vale a mais avancada (C > L > IL > I > P).
+Cores, barra (hoje -> previsao; verde no prazo, vermelha apos o prazo), marcador da DATA PRAZO e
+coluna de hoje sao formatacao condicional fixa na aba. `diasAntes` tem que bater com a formula F4.
