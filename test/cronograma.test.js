@@ -7,6 +7,7 @@ const {
   resultadoExecucao,
   sinalizacao,
   MARCA_REALIZADA,
+  MARCA_PARCIAL,
   indexarPlanos,
   recursoIdentificado,
   situacao,
@@ -204,4 +205,20 @@ test("montarGantt: realizada ganha espaco de largura zero; sinalizacao ENEL/stat
   assert.equal(sinalizacao({ obsObra: "INTERESSE ENEL", status: "PARALISADA", statusProprio: sp }), "INTERESSE ENEL / PARALISADA");
   assert.equal(sinalizacao({ obsObra: "", status: "CANCELADA", statusProprio: sp }), "CANCELADA");
   assert.equal(sinalizacao({ obsObra: undefined, status: "", statusProprio: sp }), "");
+});
+
+test("indexarPlanos/montarGantt: conclusao realizada com dia programado depois = parcial", () => {
+  const d = (s) => paraSerial(s);
+  const rows = [
+    [false, d("25/11/2026"), "EQ1", 7, "CONCLUSÃO", 5000, ""],
+    [false, d("28/11/2026"), "EQ1", 7, "DESLIGAMENTO/CONCLUSÃO", 3000, ""],
+    [false, d("03/12/2026"), "EQ1", 8, "CONCLUSÃO", "", ""],
+    [false, d("27/11/2026"), "EQ1", 8, "CONCLUSÃO", 900, ""],
+  ];
+  const m = indexarPlanos([{ rows, idx: planoIdx, polidrill: false }], ["CONCLUSÃO", "DESLIGAMENTO/CONCLUSÃO"], HOJE);
+  assert.equal(m.get("7").dias.get(d("25/11/2026")).parcial, true);
+  assert.equal(m.get("7").dias.get(d("28/11/2026")).parcial, false); // ultima: concluiu
+  assert.equal(m.get("8").dias.get(d("27/11/2026")).parcial, true); // tem programacao futura
+  const g = montarGantt({ trabalhos: [7], planoIdx: m, inicio: d("25/11/2026"), nDias: 4 });
+  assert.deepEqual(g, [["C" + MARCA_PARCIAL, "", "", "C" + MARCA_REALIZADA]]);
 });

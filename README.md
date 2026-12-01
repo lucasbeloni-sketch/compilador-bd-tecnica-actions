@@ -148,6 +148,8 @@ P Polidrill, I escavacao/implantacao, IL implantacao+lancamento, L lancamento de
   Hoje/futuro sem motivo = PENDENTE (fica normal).
 - REALIZADA vai com espaco de largura zero no fim (U+200B) -> letra verde em negrito via formatacao
   condicional (`RIGHT(H6;1)=UNICHAR(8203)`). Grade comeca em H (startCol 8); G = SINALIZAÇÃO.
+- CONCLUSAO realizada com outro dia programado depois na mesma obra = conclusao PARCIAL: sufixo
+  U+200C -> letra ambar em fundo amarelo claro (`RIGHT(H6;1)=UNICHAR(8204)`).
 - SINALIZAÇÃO (coluna L da Cronograma_Obras, G do Gantt): INTERESSE ENEL (OBSERVAÇÕES OBRA da
   carteira; prazo simbolico, fora do indicador) e PARALISADA/CANCELADA (status). TRABALHO pintado:
   azul = Interesse ENEL, cinza = paralisada, cinza escuro riscado = cancelada. Canceladas entram no

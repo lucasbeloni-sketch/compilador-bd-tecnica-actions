@@ -66,6 +66,9 @@ const MARCA_FRUSTRADA = " ";
 // Execucao realizada: espaco de largura zero no fim (invisivel); a regra RIGHT(celula;1)=UNICHAR(8203)
 // deixa a letra verde e em negrito.
 const MARCA_REALIZADA = "​";
+// Conclusao realizada mas com outro dia programado depois = concluiu parcialmente: sufixo U+200C
+// (tambem invisivel) -> letra ambar via RIGHT(celula;1)=UNICHAR(8204).
+const MARCA_PARCIAL = "‌";
 
 // Grade do Gantt: 1 linha por obra (mesma ordem da aba Cronograma_Obras), 1 coluna por dia a partir
 // de inicio; celula = codigo da etapa programada naquele dia (+ MARCA_FRUSTRADA se frustrou,
@@ -76,7 +79,8 @@ function montarGantt({ trabalhos, planoIdx, inicio, nDias }) {
     const linha = new Array(nDias).fill("");
     if (dias)
       for (const [d, x] of dias)
-        if (d >= inicio && d < inicio + nDias) linha[d - inicio] = x.cod + (x.frustrada ? MARCA_FRUSTRADA : x.realizada ? MARCA_REALIZADA : "");
+        if (d >= inicio && d < inicio + nDias) linha[d - inicio] =
+          x.cod + (x.frustrada ? MARCA_FRUSTRADA : x.parcial ? MARCA_PARCIAL : x.realizada ? MARCA_REALIZADA : "");
     return linha;
   });
 }
@@ -101,7 +105,8 @@ function resultadoExecucao(realizado, motivo, data, hoje) {
 }
 
 // Linhas das abas de plano -> Map TRABALHO -> { conclusao, ultima, polidrill, polidrillData,
-// primeiraExec, dias: Map(data -> { cod, frustrada, realizada }) }.
+// primeiraExec, dias: Map(data -> { cod, frustrada, realizada, parcial }) }.
+// parcial = dia de CONCLUSAO (cod C) realizado, mas com outro dia programado depois na obra.
 // planos = [{ rows, idx: {reprog, data, equipe, trabalho, etapa, realizado, motivo}, polidrill }]
 // Dia com varias linhas (equipes): frustrado so se TODAS frustraram; realizado se ALGUMA realizou;
 // codigo = etapa mais avancada.
@@ -133,6 +138,11 @@ function indexarPlanos(planos, etapasConclusao, hoje) {
       }
       out.set(k, e);
     }
+  }
+  for (const e of out.values()) {
+    if (!e.dias) continue;
+    const ultimoDia = Math.max(...e.dias.keys());
+    for (const [d, x] of e.dias) x.parcial = x.cod === "C" && x.realizada && !x.frustrada && d < ultimoDia;
   }
   return out;
 }
@@ -572,6 +582,7 @@ module.exports = {
   resultadoExecucao,
   sinalizacao,
   MARCA_REALIZADA,
+  MARCA_PARCIAL,
   paraNumero,
   indexarPlanos,
   recursoIdentificado,
