@@ -11,6 +11,7 @@
 const { withRetry } = require("../lib/google");
 const { normHeader } = require("./transform");
 const { resolverColunas } = require("./colunas");
+const { FORA_TECNICA } = require("./carteira");
 
 const q = (name) => `'${String(name).replace(/'/g, "''")}'!`;
 const vazio = (v) => v === "" || v === null || v === undefined;
@@ -186,8 +187,9 @@ function situacao({ prev, prazo, hoje, status = "", statusProprio = [], concluid
 }
 
 const SINAL_ENEL = "INTERESSE ENEL";
-function sinalizacao({ obsObra, status, statusProprio = [] }) {
+function sinalizacao({ obsObra, status, statusProprio = [], tecnica }) {
   const out = [];
+  if (normHeader(tecnica) === normHeader(FORA_TECNICA)) out.push(FORA_TECNICA);
   if (/INTERESSE\s*ENEL/.test(normHeader(obsObra))) out.push(SINAL_ENEL);
   const st = normHeader(status);
   if (st && statusProprio.map(normHeader).includes(st)) out.push(String(status).trim().toUpperCase());
@@ -213,7 +215,7 @@ const COLUNAS = [
   { h: "RECURSO NECESSÁRIO" },
   { h: "OBSERVAÇÕES", manual: true },
   // INTERESSE ENEL (OBSERVAÇÕES OBRA da carteira: prazo simbolico, fora do indicador) e
-  // PARALISADA/CANCELADA (status). Varios -> " / ".
+  // PARALISADA/CANCELADA (status); FORA DA TÉCNICA (coluna APTA? da carteira). Varios -> " / ".
   { h: "SINALIZAÇÃO" },
   { h: "ORIGEM DA PREVISÃO", manual: true },
   // Data da 1a execucao REALIZADA ou PARCIAL (ver resultadoExecucao). Oculta; o Gantt comeca a barra no dia seguinte.
@@ -250,7 +252,7 @@ function montarCronograma({ carteira, planoIdx, manual, hoje, janelaDias = 45, p
     const prevManual = m["ORIGEM DA PREVISÃO"] === ORIGEM_PLAN ? null : paraSerial(m["PREVISÃO DE CONCLUSÃO"]);
     const prev = p.conclusao !== null ? p.conclusao : prevManual;
     const obs = r[ix.obs] ?? "";
-    const sinal = sinalizacao({ obsObra: ix.obsObra === undefined ? "" : r[ix.obsObra], status: r[ix.status], statusProprio });
+    const sinal = sinalizacao({ obsObra: ix.obsObra === undefined ? "" : r[ix.obsObra], status: r[ix.status], statusProprio, tecnica: ix.tecnica === undefined ? "" : r[ix.tecnica] });
 
     const linha = {
       "TRABALHO": typeof r[ix.trabalho] === "number" ? r[ix.trabalho] : k,
@@ -277,9 +279,9 @@ function montarCronograma({ carteira, planoIdx, manual, hoje, janelaDias = 45, p
     itens.push({ prazo, k, linha, concluida, atrasada: !concluida && prazo !== null && prazo < hoje, prev, semPrev: linha["SITUAÇÃO"] === "SEM PREVISÃO", sinal });
   }
 
-  // Normais, depois Interesse ENEL, Paralisada, Cancelada e, por ultimo, Concluidas; dentro do grupo,
+  // Normais, depois Interesse ENEL / Fora da Tecnica, Paralisada, Cancelada e, por ultimo, Concluidas; dentro do grupo,
   // por prazo (sem prazo no fim). Concluidas no fim: o Gantt usa so as primeiras linhas.
-  const grupo = (i) => (i.concluida ? 4 : i.sinal.includes("CANCELADA") ? 3 : i.sinal.includes("PARALISADA") ? 2 : i.sinal.includes(SINAL_ENEL) ? 1 : 0);
+  const grupo = (i) => (i.concluida ? 4 : i.sinal.includes("CANCELADA") ? 3 : i.sinal.includes("PARALISADA") ? 2 : i.sinal ? 1 : 0);
   itens.sort((a, b) => grupo(a) - grupo(b) || (a.prazo ?? 1e9) - (b.prazo ?? 1e9) || a.k.localeCompare(b.k));
   const rows = itens.map((it) => HEADER.map((h) => linha0(it.linha[h])));
 

@@ -119,7 +119,8 @@ Em falha abre/comenta uma issue; ao voltar a funcionar, fecha.
 
 A etapa 2 grava em cada run, na coluna `carteira.tecnicaHeader` (APTA?), "FORA DA TÉCNICA" nas obras que nao
 constam na ultima Tecnica; nas demais fica vazia. A obra nunca e removida e, se voltar pra Tecnica, a marca
-sai. O TRABALHO fica laranja via formatacao condicional fixa na aba. Cabecalho ausente so gera aviso.
+sai. O TRABALHO fica laranja via formatacao condicional fixa na aba. Cabecalho
+ausente: a etapa 2 avisa, a etapa 4 falha antes de gravar.
 
 ## Etapa 4: Cronograma_Obras
 
@@ -164,7 +165,8 @@ P Polidrill, I escavacao/implantacao, IL implantacao+lancamento, L lancamento de
 - SINALIZAÇÃO (coluna L da Cronograma_Obras, G do Gantt; sinalizadas vao pro fim da lista na ordem
   Interesse ENEL, Paralisada, Cancelada): INTERESSE ENEL (OBSERVAÇÕES OBRA da
   carteira; prazo simbolico, fora do indicador) e PARALISADA/CANCELADA (status). TRABALHO pintado:
-  azul = Interesse ENEL, cinza = paralisada, cinza escuro riscado = cancelada.
+  azul = Interesse ENEL, cinza = paralisada, cinza escuro riscado = cancelada. FORA DA TÉCNICA (APTA? da carteira) vem
+  primeiro no texto ("FORA DA TÉCNICA / CANCELADA"); sozinha, fica laranja e entra no grupo do Interesse ENEL.
 - Dia com varias equipes: frustrado so se todas frustraram. Frustrada vai com espaco no fim ("C ") ->
   letra vermelha via formatacao condicional.
 - Barra (verde no prazo / vermelha apos o prazo) vai do dia seguinte a 1a execucao realizada (coluna

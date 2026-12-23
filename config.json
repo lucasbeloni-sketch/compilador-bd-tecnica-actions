@@ -226,6 +226,7 @@
         "valor": "VR_MAO_DE_OBRA",
         "obs": "OBSERVAÇÕES PLANEJAMENTO",
         "obsObra": "OBSERVAÇÕES OBRA",
+        "tecnica": "APTA?",
         "solo": "SOLO",
         "poda": "Poda",
         "rocha": "Cava em Rocha",

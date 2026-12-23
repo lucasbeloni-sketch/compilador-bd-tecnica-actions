@@ -266,3 +266,17 @@ test("montarCronograma: sinalizadas no fim (ENEL, paralisada, cancelada), cada g
   });
   assert.deepEqual(r.rows.map((x) => x[0]), [5, 4, 3, 6, 2, 1]);
 });
+
+test("sinalizacao/montarCronograma: FORA DA TÉCNICA vem antes das outras marcas e nao muda o grupo da cancelada", () => {
+  const sp = ["PARALISADA", "CANCELADA"];
+  assert.equal(sinalizacao({ status: "CANCELADA", statusProprio: sp, tecnica: "FORA DA TÉCNICA" }), "FORA DA TÉCNICA / CANCELADA");
+  assert.equal(sinalizacao({ status: "PROGRAMADA", statusProprio: sp, tecnica: "" }), "");
+  const idx = { trabalho: 0, status: 1, municipio: 2, prazo: 3, prioridade: 4, obs: 5, retro: 6, lv: 7, tecnica: 8 };
+  const L = (t, st, prazo, tec = "") => [t, st, "X", prazo, "F", "", "", "", tec];
+  const r = montarCronograma({
+    carteira: { rows: [L(1, "CANCELADA", HOJE - 9, "FORA DA TÉCNICA"), L(2, "PROGRAMADA", HOJE - 9, "FORA DA TÉCNICA"), L(3, "PARALISADA", HOJE), L(4, "PROGRAMADA", HOJE)], idx },
+    planoIdx: new Map(), manual: new Map(), hoje: HOJE, prefixoConcluido: "CONC", statusProprio: sp,
+  });
+  assert.deepEqual(r.rows.map((x) => x[0]), [4, 2, 3, 1]);
+  assert.equal(r.resumo.canceladas, 1);
+});
