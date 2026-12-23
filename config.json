@@ -116,8 +116,8 @@
     ],
     "stampHeader": "Log",
     "stampSuffix": " - Entrada na Carteira-Planejador",
-    "_tecnicaHeader": "Coluna SIM/NÃO: o TRABALHO consta na ultima Tecnica? NÃO = saiu do cadastro; a obra continua na planilha, so sinalizada. '' desliga.",
-    "tecnicaHeader": "NA TÉCNICA?",
+    "_tecnicaHeader": "Coluna que recebe FORA DA TÉCNICA quando o TRABALHO nao consta na ultima Tecnica (vazia se consta); a obra continua na planilha. Nao pode estar em formulas.columns (a etapa 3 limparia). '' desliga.",
+    "tecnicaHeader": "APTA?",
     "cityHeader": "Unidade",
     "cityValue": "JUAZEIRO DO NORTE",
     "_minRows": "Guarda: se a ultima Tecnica tiver menos linhas que isso, pula a etapa (falha o run) sem tocar na carteira.",
@@ -136,7 +136,6 @@
     "templateRow": 1,
     "_columns": "Colunas (por cabecalho da linha headerRow) que sao limpas e recebem a formula da linha templateRow; vizinhas sao agrupadas em faixas. Coluna sem formula na linha templateRow fica em branco (igual ao script antigo; ex. 'Cava em Rocha' recebe o transbordo do XLOOKUP de 'Poda').",
     "columns": [
-      "APTA?",
       "VIST.",
       "ORÇ.",
       "PT_MT",

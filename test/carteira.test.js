@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
-const { colToNum, numToCol, planUpsert, marcarNaTecnica } = require("../src/carteira");
+const { colToNum, numToCol, planUpsert, marcarForaTecnica } = require("../src/carteira");
 
 test("colToNum/numToCol ida e volta", () => {
   assert.equal(colToNum("A"), 1);
@@ -70,7 +70,12 @@ test("planUpsert: coluna do mapa inexistente na ref = erro", () => {
   );
 });
 
-test("marcarNaTecnica: SIM/NÃO por TRABALHO (numero x texto), linha vazia fica vazia", () => {
-  assert.deepEqual(marcarNaTecnica([111, "222", "", 333, " 444 "], ["111", 222, "444", ""]), ["SIM", "SIM", "", "NÃO", "SIM"]);
-  assert.deepEqual(marcarNaTecnica([], [1]), []);
+test("marcarForaTecnica: so marca quem nao esta na Tecnica (numero x texto); linha vazia fica vazia", () => {
+  assert.deepEqual(marcarForaTecnica([111, "222", "", 333, " 444 "], ["111", 222, "444", ""]), ["", "", "", "FORA DA TÉCNICA", ""]);
+  assert.deepEqual(marcarForaTecnica([], [1]), []);
+});
+
+test("config: coluna do sinal da Tecnica nao e limpa pela etapa 3", () => {
+  const cfg = require("../config.json");
+  assert.ok(!cfg.formulas.columns.includes(cfg.carteira.tecnicaHeader));
 });

@@ -100,14 +100,15 @@ function planUpsert({ srcRows, refHeader, destKeys, cfg, stamp }) {
   };
 }
 
-// Marca de presenca na ultima Tecnica, alinhada com destKeys: "SIM", "NÃO" (saiu, ou nunca esteve, no
-// cadastro) ou "" (linha sem TRABALHO). A obra continua na planilha, so fica sinalizada.
-function marcarNaTecnica(destKeys, tecnicaKeys) {
+// Sinal das obras que nao constam na ultima Tecnica, alinhado com destKeys: FORA_TECNICA ou "" (consta,
+// ou linha sem TRABALHO). A obra continua na planilha, so fica sinalizada.
+const FORA_TECNICA = "FORA DA TÉCNICA";
+function marcarForaTecnica(destKeys, tecnicaKeys) {
   const na = new Set([...tecnicaKeys].map(normHeader).filter(Boolean));
   return destKeys.map((v) => {
     const k = normHeader(v);
-    return k === "" ? "" : na.has(k) ? "SIM" : "NÃO";
+    return k === "" || na.has(k) ? "" : FORA_TECNICA;
   });
 }
 
-module.exports = { colToNum, numToCol, resolveMap, planUpsert, marcarNaTecnica };
+module.exports = { colToNum, numToCol, resolveMap, planUpsert, marcarForaTecnica, FORA_TECNICA };
