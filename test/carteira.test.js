@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
-const { colToNum, numToCol, planUpsert } = require("../src/carteira");
+const { colToNum, numToCol, planUpsert, marcarNaTecnica } = require("../src/carteira");
 
 test("colToNum/numToCol ida e volta", () => {
   assert.equal(colToNum("A"), 1);
@@ -68,4 +68,9 @@ test("planUpsert: coluna do mapa inexistente na ref = erro", () => {
       stamp: "",
     })
   );
+});
+
+test("marcarNaTecnica: SIM/NÃO por TRABALHO (numero x texto), linha vazia fica vazia", () => {
+  assert.deepEqual(marcarNaTecnica([111, "222", "", 333, " 444 "], ["111", 222, "444", ""]), ["SIM", "SIM", "", "NÃO", "SIM"]);
+  assert.deepEqual(marcarNaTecnica([], [1]), []);
 });

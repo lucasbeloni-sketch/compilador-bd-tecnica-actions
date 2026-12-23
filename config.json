@@ -116,6 +116,8 @@
     ],
     "stampHeader": "Log",
     "stampSuffix": " - Entrada na Carteira-Planejador",
+    "_tecnicaHeader": "Coluna SIM/NÃO: o TRABALHO consta na ultima Tecnica? NÃO = saiu do cadastro; a obra continua na planilha, so sinalizada. '' desliga.",
+    "tecnicaHeader": "NA TÉCNICA?",
     "cityHeader": "Unidade",
     "cityValue": "JUAZEIRO DO NORTE",
     "_minRows": "Guarda: se a ultima Tecnica tiver menos linhas que isso, pula a etapa (falha o run) sem tocar na carteira.",

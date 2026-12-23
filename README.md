@@ -115,6 +115,12 @@ npm test
 `GOOGLE_CREDENTIALS` (JSON da SA) em Settings > Secrets and variables > Actions.
 Em falha abre/comenta uma issue; ao voltar a funcionar, fecha.
 
+### Sinal "NA TÉCNICA?" (Carteira_Planejador)
+
+A etapa 2 grava em cada run, na coluna `carteira.tecnicaHeader`, SIM ou NÃO: se o TRABALHO consta na ultima
+Tecnica. NÃO = saiu do cadastro; a obra nunca e removida. Se voltar pra Tecnica, volta pra SIM. O TRABALHO
+fica laranja via formatacao condicional fixa na aba. Cabecalho ausente so gera aviso.
+
 ## Etapa 4: Cronograma_Obras
 
 Base bruta do cronograma de obras, lida pelo BI, regerada a cada run (depois da etapa 3) na aba

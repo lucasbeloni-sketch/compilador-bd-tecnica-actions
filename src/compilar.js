@@ -14,7 +14,7 @@ const {
   cellToValue,
   ymdToStr,
 } = require("./transform");
-const { planUpsert, numToCol } = require("./carteira");
+const { planUpsert, numToCol, marcarNaTecnica } = require("./carteira");
 const { atualizarFormulas, marcarEmAtualizacao } = require("./formulas");
 const { lerCabecalho, resolverColunas } = require("./colunas");
 const { atualizarCronograma } = require("./cronograma");
@@ -122,6 +122,15 @@ async function atualizarCarteira(sheets, cfg, refHeader, srcRows, dryRun) {
       `Atualizadas: ${plan.updated} | Inseridas: ${plan.inserted} (a partir da linha ${plan.firstNewRow}).`
   );
 
+  // Sinal "NA TÉCNICA?": existentes + novas (que entram logo abaixo e estao na Tecnica por definicao).
+  // Coluna so informativa: se o cabecalho sumir, avisa e segue.
+  const iTec = cc.tecnicaHeader ? header.map(normHeader).indexOf(normHeader(cc.tecnicaHeader)) : -1;
+  if (cc.tecnicaHeader && iTec < 0) console.warn(`[carteira] coluna "${cc.tecnicaHeader}" nao encontrada; sinal da Tecnica nao gravado.`);
+  const iChaveRef = refHeader.map(normHeader).indexOf(normHeader(cfg.keyColumn));
+  const naTecnica = marcarNaTecnica(destKeys, srcRows.map((r) => r[iChaveRef]));
+  const fora = destKeys.filter((_, i) => naTecnica[i] === "NÃO");
+  console.log(`[carteira] fora da ultima Tecnica: ${fora.length}${fora.length ? ` (${fora.join(", ")})` : ""}.`);
+
   if (dryRun) {
     if (plan.newRows.length)
       console.log(`[dry-run] carteira 1a linha nova: ${JSON.stringify(plan.newRows[0]).slice(0, 800)}`);
@@ -175,6 +184,12 @@ async function atualizarCarteira(sheets, cfg, refHeader, srcRows, dryRun) {
       range: `${a1}A${plan.firstNewRow}:${numToCol(plan.width)}${lastNeeded}`,
       values: plan.newRows,
     });
+  }
+  if (iTec >= 0) {
+    const vals = naTecnica.slice(0, plan.firstNewRow - cc.startRow).concat(plan.newRows.map(() => "SIM"));
+    const L = numToCol(iTec + 1);
+    if (vals.length)
+      data.push({ range: `${a1}${L}${cc.startRow}:${L}${cc.startRow + vals.length - 1}`, values: vals.map((v) => [v]) });
   }
   if (data.length) {
     await withRetry(
