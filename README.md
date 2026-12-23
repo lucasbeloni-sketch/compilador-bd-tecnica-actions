@@ -117,12 +117,15 @@ Em falha abre/comenta uma issue; ao voltar a funcionar, fecha.
 
 ## Etapa 4: Cronograma_Obras
 
-Relatorio de cronologia e planejamento de conclusao, enxuto pra apresentar a concessionaria, regerado
-a cada run (depois da etapa 3) na aba `Cronograma_Obras` da planilha de Juazeiro. Config no bloco
-`cronograma` do `config.json`.
+Base bruta do cronograma de obras, lida pelo BI, regerada a cada run (depois da etapa 3) na aba
+`Cronograma_Obras` da planilha de Juazeiro. Config no bloco `cronograma` do `config.json`.
+O BI depende do cabecalho na linha 5 e dos nomes das colunas: nao mudar sem combinar.
 
-- Escopo: obras da `Carteira_Planejador` com status diferente de CANCELADA e de CONCLUIDA* e
-  `DATA PRAZO` ate hoje + `janelaDias` (45): atrasadas + que vencem na janela. Ordem: DATA PRAZO.
+- Escopo: carteira inteira (`Carteira_Planejador`), 1 linha por TRABALHO (duplicado: vale a 1a linha),
+  sem data base nem limite. Ordem: normais, Interesse ENEL, paralisadas, canceladas, concluidas; em
+  cada grupo por DATA PRAZO.
+- CATEGORIA: CONCLUÍDA (status CONC*), SEM PRAZO, ATRASADA (prazo < hoje) ou A VENCER. Concluida: SITUAÇÃO
+  = status, DIAS P/ PRAZO e RECURSO vazios.
 - Colunas: TRABALHO, CATEGORIA, STATUS, MUNICIPIO, TIPO DE PRIORIDADE, DATA PRAZO, DIAS P/ PRAZO,
   PREVISAO DE CONCLUSAO, SITUACAO, RECURSO NECESSARIO, OBSERVACOES + ORIGEM DA PREVISAO (oculta).
 - `PREVISAO DE CONCLUSAO` = maior `DATA` nas abas `Plan_Principal`/`Plan_Polidrill` com `ETAPA` em
@@ -137,13 +140,13 @@ a cada run (depois da etapa 3) na aba `Cronograma_Obras` da planilha de Juazeiro
 
 ### Etapa 4b: Gantt_Obras
 
-Aba `Gantt_Obras`: colunas A:F e cabecalho de datas sao FORMULAS na aba (leem a Cronograma_Obras;
-G4 = hoje - 14). O robo preenche so a grade G6:CR (90 dias, bloco `cronograma.gantt`) com o codigo da
+Aba `Gantt_Obras`, so obras nao concluidas. O robo grava B2 (hoje), A:G (dados da obra) e a grade H6:CS
+(90 dias, bloco `cronograma.gantt`); so o cabecalho de datas e formula (H4 = B2 - 14). Grade = codigo da
 etapa programada em cada dia (Plan_Principal/Plan_Polidrill, ignorando REPROG.=TRUE e sem EQUIPE):
 P Polidrill, I escavacao/implantacao, IL implantacao+lancamento, L lancamento de cabo, C conclusao,
 ? etapa desconhecida. Mesmo dia com 2 etapas: vale a mais avancada (C > L > IL > I > P).
 
-- Resultado da execucao, dia ate D-1 (antes da data base D2), REALIZADO PLANEJADO (R$) x PLANEJADO R$:
+- Resultado da execucao, dia ate D-1 (antes de hoje), REALIZADO PLANEJADO (R$) x PLANEJADO R$:
   0 = FRUSTRADA; > 0 e < 90% = PARCIAL; >= 90% (ou planejado vazio) = REALIZADA. Hoje/futuro:
   MOTIVO DA NAO CONCLUSAO preenchido = FRUSTRADA, senao PENDENTE (fica normal).
 - REALIZADA vai com espaco de largura zero no fim (U+200B) -> letra verde em negrito via formatacao
@@ -153,13 +156,11 @@ P Polidrill, I escavacao/implantacao, IL implantacao+lancamento, L lancamento de
 - SINALIZAÇÃO (coluna L da Cronograma_Obras, G do Gantt; sinalizadas vao pro fim da lista na ordem
   Interesse ENEL, Paralisada, Cancelada): INTERESSE ENEL (OBSERVAÇÕES OBRA da
   carteira; prazo simbolico, fora do indicador) e PARALISADA/CANCELADA (status). TRABALHO pintado:
-  azul = Interesse ENEL, cinza = paralisada, cinza escuro riscado = cancelada. Canceladas entram no
-  recorte (statusExcluidos vazio) so pra ficarem sinalizadas.
-- D2 (data base, padrao =TODAY()) e F2 (limite, padrao =D2+45) sao parametros do usuario: o robo
-  le os valores e devolve a formula/data intacta. Simulacao = mudar D2 e rodar o robo. Dia com varias equipes: frustrado so se
-  todas frustraram. Frustrada vai com espaco no fim ("C ") -> letra vermelha via formatacao condicional.
+  azul = Interesse ENEL, cinza = paralisada, cinza escuro riscado = cancelada.
+- Dia com varias equipes: frustrado so se todas frustraram. Frustrada vai com espaco no fim ("C ") ->
+  letra vermelha via formatacao condicional.
 - Barra (verde no prazo / vermelha apos o prazo) vai do dia seguinte a 1a execucao realizada (coluna
-  oculta `1ª EXECUÇÃO` = M da Cronograma_Obras, mostrada na col D do Gantt) ate a previsao; sem execucao
+  oculta `1ª EXECUÇÃO` = N da Cronograma_Obras, mostrada na col D do Gantt) ate a previsao; sem execucao
   realizada, comeca hoje.
 - Cores, marcador da DATA PRAZO e coluna de hoje sao formatacao condicional fixa na aba. `diasAntes`
-  tem que bater com a formula G4.
+  tem que bater com a formula H4.

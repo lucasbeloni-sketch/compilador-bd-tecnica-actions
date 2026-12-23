@@ -1,8 +1,8 @@
 // ---- Etapa 4: aba Cronograma_Obras (cronologia e planejamento de conclusao das obras). ----
 //
 // Relatorio regerado a cada run a partir da Carteira_Planejador + Plan_Principal/Plan_Polidrill:
-//   - escopo: obras abertas (status nao CANCELADA e nao CONCLUIDA*) com DATA PRAZO ate hoje+janelaDias
-//     (atrasadas + que vencem na janela), ordenadas por DATA PRAZO;
+//   - escopo: carteira inteira (base bruta lida pelo BI), 1 linha por TRABALHO: abertas, depois
+//     sinalizadas, depois concluidas; em cada grupo por DATA PRAZO;
 //   - PREVISAO CONCLUSAO (PLAN) = maior DATA das linhas das abas de plano com ETAPA de conclusao
 //     (CONCLUSAO, DESLIGAMENTO/CONCLUSAO), ignorando REPROG.=TRUE e linhas sem EQUIPE;
 //   - colunas manuais (PREVISAO MANUAL, RECURSO ESPECIFICO, DETALHE, RESPONSAVEL) sao lidas da propria
@@ -170,13 +170,16 @@ function recursoIdentificado({ obs, retroVist, lvVist, polidrillData, hoje }) {
 }
 
 // statusProprio: status que ja explica a falta de previsao (PARALISADA/CANCELADA) -> vira a SITUAÇÃO.
-function situacao({ prev, prazo, hoje, status = "", statusProprio = [] }) {
+// Concluida: a SITUAÇÃO e sempre o proprio status. Sem DATA PRAZO nao ha o que comparar: SEM PRAZO.
+function situacao({ prev, prazo, hoje, status = "", statusProprio = [], concluida = false }) {
+  if (concluida) return String(status).trim().toUpperCase();
   if (prev === null) {
     const st = normHeader(status);
     if (st && statusProprio.map(normHeader).includes(st)) return String(status).trim().toUpperCase();
     return "SEM PREVISÃO";
   }
   if (prev < hoje) return "PREVISÃO VENCIDA";
+  if (prazo === null) return "SEM PRAZO";
   if (prev <= prazo) return "DENTRO DO PRAZO";
   if (prazo < hoje) return "REGULARIZA EM " + serialParaTexto(prev);
   return "VAI ESTOURAR O PRAZO";
@@ -221,10 +224,8 @@ const MANUAIS = COLUNAS.filter((c) => c.manual).map((c) => c.h);
 
 // carteira: { rows, idx } (idx por nome logico); planoIdx = saida de indexarPlanos;
 // manual: Map TRABALHO -> { [header]: valor }.
-// limite: data final do recorte (F2 da aba; padrao hoje + janelaDias).
-function montarCronograma({ carteira, planoIdx, manual, hoje, limite, janelaDias = 45, statusExcluidos, prefixoConcluido, statusProprio = [] }) {
-  if (limite === undefined || limite === null) limite = hoje + janelaDias;
-  const excl = new Set(statusExcluidos.map(normHeader));
+// Devolve tambem abertas = quantas linhas do inicio de rows nao sao concluidas (as que vao pro Gantt).
+function montarCronograma({ carteira, planoIdx, manual, hoje, prefixoConcluido, statusProprio = [] }) {
   const pref = normHeader(prefixoConcluido);
   const ix = carteira.idx;
   const vistos = new Set();
@@ -235,9 +236,8 @@ function montarCronograma({ carteira, planoIdx, manual, hoje, limite, janelaDias
     const k = chave(r[ix.trabalho]);
     if (!k) continue;
     const st = normHeader(r[ix.status]);
-    if (excl.has(st) || (pref && st.startsWith(pref))) continue;
+    const concluida = !!pref && st.startsWith(pref);
     const prazo = paraSerial(r[ix.prazo]);
-    if (prazo === null || prazo > limite) continue;
     if (vistos.has(k)) {
       duplicados.push(k);
       continue;
@@ -254,15 +254,15 @@ function montarCronograma({ carteira, planoIdx, manual, hoje, limite, janelaDias
 
     const linha = {
       "TRABALHO": typeof r[ix.trabalho] === "number" ? r[ix.trabalho] : k,
-      "CATEGORIA": prazo < hoje ? "ATRASADA" : "VENCE ATÉ " + serialParaTexto(limite).slice(0, 5),
+      "CATEGORIA": concluida ? "CONCLUÍDA" : prazo === null ? "SEM PRAZO" : prazo < hoje ? "ATRASADA" : "A VENCER",
       "STATUS EXECUÇÃO": r[ix.status] ?? "",
       "MUNICÍPIO": r[ix.municipio] ?? "",
       "TIPO DE PRIORIDADE": r[ix.prioridade] ?? "",
-      "DATA PRAZO": prazo,
-      "DIAS P/ PRAZO": prazo - hoje,
+      "DATA PRAZO": prazo ?? "",
+      "DIAS P/ PRAZO": concluida || prazo === null ? "" : prazo - hoje,
       "PREVISÃO DE CONCLUSÃO": prev ?? "",
-      "SITUAÇÃO": situacao({ prev, prazo, hoje, status: r[ix.status], statusProprio }),
-      "RECURSO NECESSÁRIO": recursoIdentificado({
+      "SITUAÇÃO": situacao({ prev, prazo, hoje, status: r[ix.status], statusProprio, concluida }),
+      "RECURSO NECESSÁRIO": concluida ? "" : recursoIdentificado({
         obs,
         retroVist: simVistoria(r[ix.retro]),
         lvVist: simVistoria(r[ix.lv]),
@@ -274,64 +274,33 @@ function montarCronograma({ carteira, planoIdx, manual, hoje, limite, janelaDias
       "ORIGEM DA PREVISÃO": p.conclusao !== null ? ORIGEM_PLAN : prevManual !== null ? ORIGEM_MANUAL : "",
       "1ª EXECUÇÃO": p.primeiraExec ?? "",
     };
-    itens.push({ prazo, k, linha, atrasada: prazo < hoje, prev, semPrev: linha["SITUAÇÃO"] === "SEM PREVISÃO", sinal });
+    itens.push({ prazo, k, linha, concluida, sinal });
   }
 
-  // Sinalizadas vao pro fim: normais, depois Interesse ENEL, Paralisada, Cancelada; dentro do grupo, por prazo.
-  const grupo = (i) => (i.sinal.includes("CANCELADA") ? 3 : i.sinal.includes("PARALISADA") ? 2 : i.sinal.includes(SINAL_ENEL) ? 1 : 0);
-  itens.sort((a, b) => grupo(a) - grupo(b) || a.prazo - b.prazo || a.k.localeCompare(b.k));
+  // Normais, depois Interesse ENEL, Paralisada, Cancelada e, por ultimo, Concluidas; dentro do grupo,
+  // por prazo (sem prazo no fim). Concluidas no fim: o Gantt usa so as primeiras linhas.
+  const grupo = (i) => (i.concluida ? 4 : i.sinal.includes("CANCELADA") ? 3 : i.sinal.includes("PARALISADA") ? 2 : i.sinal.includes(SINAL_ENEL) ? 1 : 0);
+  itens.sort((a, b) => grupo(a) - grupo(b) || (a.prazo ?? 1e9) - (b.prazo ?? 1e9) || a.k.localeCompare(b.k));
   const rows = itens.map((it) => HEADER.map((h) => linha0(it.linha[h])));
 
-  const atrasadas = itens.filter((i) => i.atrasada);
-  // Paralisada/cancelada sem previsao nao trava a data de regularizacao (situacao propria).
-  const semPrevAtrasadas = atrasadas.filter((i) => i.semPrev).length;
-  const comPrev = atrasadas.filter((i) => i.prev !== null);
-  const conta = (s) => itens.filter((i) => i.linha["SITUAÇÃO"].startsWith(s)).length;
+  const conta = (c) => itens.filter((i) => i.linha["CATEGORIA"] === c).length;
   const resumo = {
-    hoje,
-    limite,
     total: itens.length,
-    atrasadas: atrasadas.length,
-    vencem: itens.length - atrasadas.length,
-    semPrevisao: conta("SEM PREVISÃO"),
-    vaoEstourar: conta("VAI ESTOURAR"),
-    previsaoVencida: conta("PREVISÃO VENCIDA"),
-    interesseEnel: itens.filter((i) => i.sinal.includes(SINAL_ENEL)).length,
-    paralisadas: itens.filter((i) => i.sinal.includes("PARALISADA")).length,
-    canceladas: itens.filter((i) => i.sinal.includes("CANCELADA")).length,
-    regularizacao: semPrevAtrasadas
-      ? `Falta previsão em ${semPrevAtrasadas} obra(s)`
-      : comPrev.length
-        ? Math.max(...comPrev.map((i) => i.prev))
-        : atrasadas.length
-          ? "Sem previsão"
-          : "Sem atrasadas",
+    atrasadas: conta("ATRASADA"),
+    aVencer: conta("A VENCER"),
+    semPrazo: conta("SEM PRAZO"),
+    concluidas: conta("CONCLUÍDA"),
   };
-  // Manuais de obras que sairam da lista (concluidas/canceladas/prazo alterado): so pra log.
+  const abertas = itens.length - resumo.concluidas;
+  // Manuais de obras que sairam da carteira: so pra log.
   const saidas = [...manual.keys()].filter((k) => !vistos.has(k));
-  return { rows, resumo, duplicados, saidas };
+  return { rows, abertas, resumo, duplicados, saidas };
 }
 const linha0 = (v) => (v === null || v === undefined ? "" : v);
 
-// Cabecalho/linhas 1..4 da aba.
-// D2 (data base) e F2 (limite) ficam null: sao parametros do usuario, regravados a parte.
-function blocoTopo(resumo, carimbo) {
-  const dias = resumo.limite - resumo.hoje;
-  return [
-    [`Cronograma de conclusão de obras: atrasadas e vencimento nos próximos ${dias} dias`],
-    [
-      "Atualizado em", carimbo, "Data base", null, "Limite", null, "Obras no recorte", resumo.total,
-      "Interesse ENEL", resumo.interesseEnel, "Paralisadas", resumo.paralisadas, "Canceladas", resumo.canceladas,
-    ],
-    [
-      "Atrasadas", resumo.atrasadas,
-      "Vencem até o limite", resumo.vencem,
-      "Sem previsão", resumo.semPrevisao,
-      "Vão estourar o prazo", resumo.vaoEstourar,
-      "Regularização das atrasadas até", resumo.regularizacao,
-    ],
-    ["Previsão de conclusão conforme programação de execução. Dias negativos = dias de atraso."],
-  ];
+// Linhas 1..4 da aba (o cabecalho segue na linha 5, posicao que o BI ja le).
+function blocoTopo(carimbo) {
+  return [["Cronograma de obras: base completa da Carteira_Planejador"], ["Atualizado em", carimbo]];
 }
 
 // ----------------------------------------------------------------- I/O
@@ -370,42 +339,11 @@ function indices(header, mapa, ctx, { primeira = false } = {}) {
   return out;
 }
 
-// D2 = data base (padrao =TODAY()), F2 = limite (padrao =D2+janela). Celulas do usuario: o robo le o
-// valor calculado e devolve a formula/data intacta depois de regravar a aba. Vazia -> padrao.
-async function lerParametros(sheets, id, aba, janelaDias) {
-  const get = (render) =>
-    withRetry(
-      () =>
-        sheets.spreadsheets.values.batchGet({
-          spreadsheetId: id,
-          ranges: [`${q(aba)}D2`, `${q(aba)}F2`],
-          valueRenderOption: render,
-          dateTimeRenderOption: "SERIAL_NUMBER",
-        }),
-      { label: `cronograma-param-${render}` }
-    );
-  const cel = (r, i) => ((r.data.valueRanges[i].values || [])[0] || [])[0];
-  const fx = await get("FORMULA");
-  const val = await get("UNFORMATTED_VALUE");
-  const hojeFx = vazio(cel(fx, 0)) ? "=TODAY()" : cel(fx, 0);
-  const limiteFx = vazio(cel(fx, 1)) ? `=D2+${janelaDias}` : cel(fx, 1);
-  const num = (v) => (typeof v === "number" ? Math.floor(v) : paraSerial(v));
-  return {
-    hojeFx,
-    limiteFx,
-    hojeVal: vazio(cel(fx, 0)) ? null : num(cel(val, 0)),
-    limiteVal: vazio(cel(fx, 1)) ? null : num(cel(val, 1)),
-  };
-}
-
 async function atualizarCronograma(sheets, cfg, { dryRun, stampNow }) {
   const cc = cfg.cronograma;
   if (!cc || !cc.enabled) return;
   const id = cc.spreadsheetId;
-  const janelaDias = Number(cc.janelaDias) || 45;
-  const param = await lerParametros(sheets, id, cc.sheet, janelaDias);
-  const hoje = param.hojeVal ?? serialHoje(cfg.timezone);
-  const limite = param.limiteVal ?? hoje + janelaDias;
+  const hoje = serialHoje(cfg.timezone);
 
   const cart = await lerAba(sheets, id, cc.carteira.sheet, cc.carteira.headerRow);
   const carteira = { rows: cart.rows, idx: indices(cart.header, cc.carteira.colunas, "cronograma/carteira") };
@@ -441,30 +379,27 @@ async function atualizarCronograma(sheets, cfg, { dryRun, stampNow }) {
     }
   }
 
-  const { rows, resumo, duplicados, saidas } = montarCronograma({
+  const { rows, abertas, resumo, duplicados, saidas } = montarCronograma({
     carteira,
     planoIdx,
     manual,
     hoje,
-    limite,
-    janelaDias,
-    statusExcluidos: cc.statusExcluidos,
     prefixoConcluido: cc.prefixoConcluido,
     statusProprio: cc.statusSituacaoPropria || [],
   });
-  console.log(`[cronograma] data base ${serialParaTexto(hoje)} (D2 ${param.hojeFx}), limite ${serialParaTexto(limite)} (F2 ${param.limiteFx}).`);
   console.log(
-    `[cronograma] ${resumo.total} obra(s): ${resumo.atrasadas} atrasada(s), ${resumo.vencem} vencem ate ${serialParaTexto(resumo.limite)}; ` +
-      `${resumo.semPrevisao} sem previsao; ${manual.size} TRABALHO com dado manual.`
+    `[cronograma] ${resumo.total} obra(s) em ${serialParaTexto(hoje)}: ${resumo.atrasadas} atrasada(s), ${resumo.aVencer} a vencer, ` +
+      `${resumo.semPrazo} sem prazo, ${resumo.concluidas} concluida(s); ${manual.size} TRABALHO com dado manual.`
   );
   if (duplicados.length) console.warn(`[cronograma] TRABALHO duplicado na carteira (vale a 1a linha): ${[...new Set(duplicados)].join(", ")}`);
-  if (saidas.length) console.log(`[cronograma] sairam do recorte com dado manual (descartado): ${saidas.join(", ")}`);
+  if (saidas.length) console.log(`[cronograma] sairam da carteira com dado manual (descartado): ${saidas.join(", ")}`);
 
   if (dryRun) {
     console.log(`[dry-run] cronograma 1a linha: ${JSON.stringify(rows[0] || [])}`);
     return;
   }
 
+  const carimbo = stampNow(cfg.timezone);
   const a1 = q(cc.sheet);
   const fim = cc.startRow + rows.length - 1;
   const largura = HEADER.length;
@@ -493,28 +428,13 @@ async function atualizarCronograma(sheets, cfg, { dryRun, stampNow }) {
     { label: "cronograma-clear" }
   );
   const data = [
-    { range: `${a1}A1`, values: blocoTopo(resumo, stampNow(cfg.timezone)) },
+    { range: `${a1}A1`, values: blocoTopo(carimbo) },
     { range: `${a1}A${cc.headerRow}`, values: [HEADER] },
   ];
   if (rows.length) data.push({ range: `${a1}A${cc.startRow}`, values: rows });
   await withRetry(
     () => sheets.spreadsheets.values.batchUpdate({ spreadsheetId: id, requestBody: { valueInputOption: "RAW", data } }),
     { label: "cronograma-write" }
-  );
-  // Parametros do usuario voltam como estavam (formula ou data digitada).
-  await withRetry(
-    () =>
-      sheets.spreadsheets.values.batchUpdate({
-        spreadsheetId: id,
-        requestBody: {
-          valueInputOption: "USER_ENTERED",
-          data: [
-            { range: `${a1}D2`, values: [[param.hojeFx]] },
-            { range: `${a1}F2`, values: [[param.limiteFx]] },
-          ],
-        },
-      }),
-    { label: "cronograma-param" }
   );
   // Reaplica formatos de numero (colar/digitar por cima costuma apagar). Colunas por posicao no HEADER.
   const fmt = (r1, r2, c1, c2, numberFormat) => ({
@@ -534,9 +454,6 @@ async function atualizarCronograma(sheets, cfg, { dryRun, stampNow }) {
         spreadsheetId: id,
         requestBody: {
           requests: [
-            fmt(1, 2, 3, 4, DATA),
-            fmt(1, 2, 5, 6, DATA),
-            fmt(2, 3, 9, 10, DATA), // J3 = regularizacao das atrasadas
             fmt(r0, r1, c("DATA PRAZO"), c("DATA PRAZO") + 1, DATA),
             fmt(r0, r1, c("DIAS P/ PRAZO"), c("DIAS P/ PRAZO") + 1, { type: "NUMBER", pattern: "0" }),
             fmt(r0, r1, c("PREVISÃO DE CONCLUSÃO"), c("PREVISÃO DE CONCLUSÃO") + 1, DATA),
@@ -548,12 +465,13 @@ async function atualizarCronograma(sheets, cfg, { dryRun, stampNow }) {
   );
   console.log(`[cronograma] gravado ${rows.length} linha(s) em ${cc.sheet}.`);
 
-  await atualizarGantt(sheets, cfg, { rows, planoIdx, hoje });
+  await atualizarGantt(sheets, cfg, { rows: rows.slice(0, abertas), planoIdx, hoje });
 }
 
-// Etapa 4b: grade de etapas da aba Gantt_Obras. As colunas A:E e o cabecalho de datas sao formulas
-// na propria aba (lendo a Cronograma_Obras); o robo so preenche a grade de dias com o codigo da etapa.
-// O 1o dia da grade (formula na aba) tem que ser hoje - diasAntes, igual ao usado aqui.
+// Etapa 4b: grade de etapas da aba Gantt_Obras (so obras nao concluidas). O robo grava A:G (dados da obra) e a grade de
+// dias juntos, entao ordenar/filtrar a Cronograma_Obras nao desalinha o Gantt. Grava tambem B2 (hoje);
+// o cabecalho de datas sao formulas da aba a partir de B2: o 1o dia tem que ser B2 - diasAntes.
+const COLUNAS_GANTT = ["TRABALHO", "CATEGORIA", "DATA PRAZO", "1ª EXECUÇÃO", "PREVISÃO DE CONCLUSÃO", "SITUAÇÃO", "SINALIZAÇÃO"];
 async function atualizarGantt(sheets, cfg, { rows, planoIdx, hoje }) {
   const g = cfg.cronograma.gantt;
   if (!g || !g.enabled) return;
@@ -561,25 +479,27 @@ async function atualizarGantt(sheets, cfg, { rows, planoIdx, hoje }) {
   const inicio = hoje - (Number(g.diasAntes) || 0);
   const nDias = Number(g.nDias);
   const grade = montarGantt({ trabalhos: rows.map((r) => r[0]), planoIdx, inicio, nDias });
+  const iCols = COLUNAS_GANTT.map((h) => HEADER.indexOf(h));
+  if (g.startCol !== iCols.length + 1) throw new Error(`[gantt] startCol ${g.startCol} nao bate com ${iCols.length} colunas de dados.`);
+  const linhas = rows.map((r, i) => [...iCols.map((c) => r[c]), ...grade[i]]);
   const { numToCol } = require("./carteira");
-  const c1 = numToCol(g.startCol);
   const c2 = numToCol(g.startCol + nDias - 1);
   const a1 = q(g.sheet);
   await withRetry(
-    () => sheets.spreadsheets.values.clear({ spreadsheetId: id, range: `${a1}${c1}${g.startRow}:${c2}` }),
+    () => sheets.spreadsheets.values.clear({ spreadsheetId: id, range: `${a1}A${g.startRow}:${c2}` }),
     { label: "gantt-clear" }
   );
-  if (grade.length)
-    await withRetry(
-      () =>
-        sheets.spreadsheets.values.update({
-          spreadsheetId: id,
-          range: `${a1}${c1}${g.startRow}`,
+  await withRetry(
+    () =>
+      sheets.spreadsheets.values.batchUpdate({
+        spreadsheetId: id,
+        requestBody: {
           valueInputOption: "RAW",
-          requestBody: { values: grade },
-        }),
-      { label: "gantt-write" }
-    );
+          data: [{ range: `${a1}B2`, values: [[hoje]] }, ...(linhas.length ? [{ range: `${a1}A${g.startRow}`, values: linhas }] : [])],
+        },
+      }),
+    { label: "gantt-write" }
+  );
   const marcados = grade.reduce((n, l) => n + l.filter(Boolean).length, 0);
   console.log(`[gantt] ${grade.length} linha(s) x ${nDias} dia(s) a partir de ${serialParaTexto(inicio)}; ${marcados} dia(s) com etapa.`);
 }

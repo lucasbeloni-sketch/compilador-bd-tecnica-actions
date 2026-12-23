@@ -80,7 +80,7 @@ test("situacao", () => {
   assert.equal(situacao({ prev: HOJE + 3, prazo: HOJE + 5, hoje: HOJE, status: "PARALISADA", statusProprio: sp }), "DENTRO DO PRAZO");
 });
 
-test("montarCronograma: escopo, ordem, previsao (programacao x manual) e obs por TRABALHO", () => {
+test("montarCronograma: carteira inteira, ordem, previsao (programacao x manual) e obs por TRABALHO", () => {
   const idx = { trabalho: 0, status: 1, municipio: 2, prazo: 3, prioridade: 4, obs: 5, retro: 6, lv: 7 };
   const L = (t, st, prazo, extra = {}) => [t, st, "MAURITI", prazo, "FLUXO", extra.obs || "", extra.retro || "", ""];
   const rows = [
@@ -88,10 +88,11 @@ test("montarCronograma: escopo, ordem, previsao (programacao x manual) e obs por
     L(2, "CANCELADA", HOJE - 10),
     L(3, "CONCLUÍDA/ANEXADA", HOJE - 10),
     L(4, "PARALISADA", HOJE - 30, { retro: "Sim, maquinario" }),
-    L(5, "SEM PROGRAMAR", HOJE + 46), // fora da janela
+    L(5, "SEM PROGRAMAR", HOJE + 400), // prazo distante tambem entra
     L(6, "PROGRAMADA", HOJE + 45),
     L(7, "PROGRAMADA", HOJE + 20),
     L(4, "PROGRAMADA", HOJE - 30), // duplicado
+    L(8, "PROGRAMADA", ""), // sem prazo
   ];
   const plano = new Map([["1", { conclusao: HOJE + 5, ultima: HOJE + 5, polidrill: false, polidrillData: null }]]);
   const manual = new Map([
@@ -108,15 +109,15 @@ test("montarCronograma: escopo, ordem, previsao (programacao x manual) e obs por
     planoIdx: plano,
     manual,
     hoje: HOJE,
-    janelaDias: 45,
-    statusExcluidos: ["CANCELADA"],
     prefixoConcluido: "CONC",
+    statusProprio: ["PARALISADA", "CANCELADA"],
   });
   const col = (h) => HEADER.indexOf(h);
-  assert.deepEqual(r.rows.map((x) => x[0]), [4, 1, 7, 6]);
+  assert.deepEqual(r.rows.map((x) => x[0]), [1, 7, 6, 5, 8, 4, 2, 3]);
+  assert.equal(r.abertas, 7); // so a 3 e concluida
   assert.deepEqual(r.duplicados, ["4"]);
   assert.deepEqual(r.saidas, ["99"]);
-  const [o4, o1, o7, o6] = r.rows;
+  const [o1, o7, o6, , o8, o4, , o3] = r.rows;
   assert.equal(o4[col("CATEGORIA")], "ATRASADA");
   assert.equal(o4[col("DIAS P/ PRAZO")], -30);
   assert.equal(o4[col("OBSERVAÇÕES")], "Aguardando desligamento");
@@ -124,16 +125,21 @@ test("montarCronograma: escopo, ordem, previsao (programacao x manual) e obs por
   assert.equal(o4[col("ORIGEM DA PREVISÃO")], "MANUAL");
   assert.equal(o4[col("SITUAÇÃO")], "REGULARIZA EM 21/12/2026");
   assert.equal(o4[col("RECURSO NECESSÁRIO")], "Retroescavadeira");
-  assert.equal(o1[col("CATEGORIA")], "VENCE ATÉ 15/01");
+  assert.equal(o1[col("CATEGORIA")], "A VENCER");
   assert.equal(o1[col("PREVISÃO DE CONCLUSÃO")], HOJE + 5);
   assert.equal(o1[col("ORIGEM DA PREVISÃO")], "PROGRAMAÇÃO");
   assert.equal(o1[col("SITUAÇÃO")], "DENTRO DO PRAZO");
   assert.equal(o7[col("PREVISÃO DE CONCLUSÃO")], "");
   assert.equal(o7[col("SITUAÇÃO")], "SEM PREVISÃO");
   assert.equal(o6[col("ORIGEM DA PREVISÃO")], "");
-  assert.equal(r.resumo.atrasadas, 1);
-  assert.equal(r.resumo.vencem, 3);
-  assert.equal(r.resumo.regularizacao, HOJE + 20);
+  assert.equal(o8[col("CATEGORIA")], "SEM PRAZO");
+  assert.equal(o8[col("DATA PRAZO")], "");
+  assert.equal(o8[col("DIAS P/ PRAZO")], "");
+  assert.equal(o3[col("CATEGORIA")], "CONCLUÍDA");
+  assert.equal(o3[col("SITUAÇÃO")], "CONCLUÍDA/ANEXADA");
+  assert.equal(o3[col("DATA PRAZO")], HOJE - 10);
+  assert.equal(o3[col("DIAS P/ PRAZO")], "");
+  assert.deepEqual(r.resumo, { total: 8, atrasadas: 2, aVencer: 4, semPrazo: 1, concluidas: 1 });
 });
 
 test("codigoEtapa: etapas da Plan_Principal/Polidrill", () => {
@@ -251,8 +257,8 @@ test("montarCronograma: sinalizadas no fim (ENEL, paralisada, cancelada), cada g
     L(6, "PARALISADA", HOJE - 60, "INTERESSE ENEL"),
   ];
   const r = montarCronograma({
-    carteira: { rows, idx }, planoIdx: new Map(), manual: new Map(), hoje: HOJE, janelaDias: 45,
-    statusExcluidos: [], prefixoConcluido: "CONC", statusProprio: ["PARALISADA", "CANCELADA"],
+    carteira: { rows, idx }, planoIdx: new Map(), manual: new Map(), hoje: HOJE,
+    prefixoConcluido: "CONC", statusProprio: ["PARALISADA", "CANCELADA"],
   });
   assert.deepEqual(r.rows.map((x) => x[0]), [5, 4, 3, 6, 2, 1]);
 });
