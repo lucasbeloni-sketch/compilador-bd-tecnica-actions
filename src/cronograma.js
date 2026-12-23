@@ -541,6 +541,31 @@ async function atualizarGantt(sheets, cfg, { rows, planoIdx, hoje }) {
       }),
     { label: "gantt-write" }
   );
+  // Formato de data em C:E (DATA PRAZO, 1ª EXECUÇÃO, PREVISÃO): valor gravado nao herda formato como a formula.
+  const meta = await withRetry(
+    () => sheets.spreadsheets.get({ spreadsheetId: id, fields: "sheets.properties(sheetId,title)" }),
+    { label: "gantt-meta" }
+  );
+  const aba = meta.data.sheets.map((x) => x.properties).find((x) => x.title === g.sheet);
+  if (linhas.length)
+    await withRetry(
+      () =>
+        sheets.spreadsheets.batchUpdate({
+          spreadsheetId: id,
+          requestBody: {
+            requests: [
+              {
+                repeatCell: {
+                  range: { sheetId: aba.sheetId, startRowIndex: g.startRow - 1, endRowIndex: g.startRow - 1 + linhas.length, startColumnIndex: 2, endColumnIndex: 5 },
+                  cell: { userEnteredFormat: { numberFormat: { type: "DATE", pattern: "dd/MM/yy" } } },
+                  fields: "userEnteredFormat.numberFormat",
+                },
+              },
+            ],
+          },
+        }),
+      { label: "gantt-formatos" }
+    );
   const marcados = grade.reduce((n, l) => n + l.filter(Boolean).length, 0);
   console.log(`[gantt] ${grade.length} linha(s) x ${nDias} dia(s) a partir de ${serialParaTexto(inicio)}; ${marcados} dia(s) com etapa.`);
 }
