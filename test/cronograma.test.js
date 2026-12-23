@@ -81,8 +81,8 @@ test("situacao", () => {
 });
 
 test("montarCronograma: carteira inteira, ordem, previsao (programacao x manual) e obs por TRABALHO", () => {
-  const idx = { trabalho: 0, status: 1, municipio: 2, prazo: 3, prioridade: 4, obs: 5, retro: 6, lv: 7 };
-  const L = (t, st, prazo, extra = {}) => [t, st, "MAURITI", prazo, "FLUXO", extra.obs || "", extra.retro || "", ""];
+  const idx = { trabalho: 0, status: 1, municipio: 2, prazo: 3, prioridade: 4, obs: 5, retro: 6, lv: 7, cliente: 8 };
+  const L = (t, st, prazo, extra = {}) => [t, st, "MAURITI", prazo, "FLUXO", extra.obs || "", extra.retro || "", "", "FULANO"];
   const rows = [
     L(1, "PROGRAMADA", HOJE + 10),
     L(2, "CANCELADA", HOJE - 10),
@@ -213,10 +213,10 @@ test("montarGantt: realizada ganha espaco de largura zero; sinalizacao ENEL/stat
   const planos = new Map([["10", { dias: new Map([[HOJE - 1, { cod: "C", realizada: true }], [HOJE, { cod: "L", frustrada: true, realizada: false }]]) }]]);
   assert.deepEqual(montarGantt({ trabalhos: [10], planoIdx: planos, inicio: HOJE - 1, nDias: 2 }), [["C" + MARCA_REALIZADA, "L "]]);
   const sp = ["PARALISADA", "CANCELADA"];
-  assert.equal(sinalizacao({ obsObra: "interesse  enel", status: "PROGRAMADA", statusProprio: sp }), "INTERESSE ENEL");
-  assert.equal(sinalizacao({ obsObra: "INTERESSE ENEL", status: "PARALISADA", statusProprio: sp }), "INTERESSE ENEL / PARALISADA");
-  assert.equal(sinalizacao({ obsObra: "", status: "CANCELADA", statusProprio: sp }), "CANCELADA");
-  assert.equal(sinalizacao({ obsObra: undefined, status: "", statusProprio: sp }), "");
+  assert.equal(sinalizacao({ cliente: " enel  distribuicao Ceará ", status: "PROGRAMADA", statusProprio: sp }), "INTERESSE ENEL");
+  assert.equal(sinalizacao({ cliente: "", status: "PARALISADA", statusProprio: sp }), "INTERESSE ENEL / PARALISADA");
+  assert.equal(sinalizacao({ cliente: "FULANO DE TAL", status: "CANCELADA", statusProprio: sp }), "CANCELADA");
+  assert.equal(sinalizacao({ cliente: "ENEL GREEN POWER", status: "", statusProprio: sp }), "");
 });
 
 test("indexarPlanos/montarGantt: conclusao realizada com dia programado depois = parcial", () => {
@@ -250,15 +250,15 @@ test("indexarPlanos: execucao < 90% vira parcial e conta como 1a execucao; outra
 });
 
 test("montarCronograma: sinalizadas no fim (ENEL, paralisada, cancelada), cada grupo por prazo", () => {
-  const idx = { trabalho: 0, status: 1, municipio: 2, prazo: 3, prioridade: 4, obs: 5, retro: 6, lv: 7, obsObra: 8 };
-  const L = (t, st, prazo, obsObra = "") => [t, st, "X", prazo, "F", "", "", "", obsObra];
+  const idx = { trabalho: 0, status: 1, municipio: 2, prazo: 3, prioridade: 4, obs: 5, retro: 6, lv: 7, cliente: 8 };
+  const L = (t, st, prazo, cliente = "FULANO") => [t, st, "X", prazo, "F", "", "", "", cliente];
   const rows = [
     L(1, "CANCELADA", HOJE - 50),
     L(2, "PARALISADA", HOJE - 40),
-    L(3, "PROGRAMADA", HOJE - 30, "INTERESSE ENEL"),
+    L(3, "PROGRAMADA", HOJE - 30, ""),
     L(4, "PROGRAMADA", HOJE + 5),
     L(5, "PROGRAMADA", HOJE - 1),
-    L(6, "PARALISADA", HOJE - 60, "INTERESSE ENEL"),
+    L(6, "PARALISADA", HOJE - 60, "ENEL DISTRIBUIÇÃO CEARÁ"),
   ];
   const r = montarCronograma({
     carteira: { rows, idx }, planoIdx: new Map(), manual: new Map(), hoje: HOJE,
@@ -269,10 +269,10 @@ test("montarCronograma: sinalizadas no fim (ENEL, paralisada, cancelada), cada g
 
 test("sinalizacao/montarCronograma: FORA DA TÉCNICA vem antes das outras marcas e nao muda o grupo da cancelada", () => {
   const sp = ["PARALISADA", "CANCELADA"];
-  assert.equal(sinalizacao({ status: "CANCELADA", statusProprio: sp, tecnica: "FORA DA TÉCNICA" }), "FORA DA TÉCNICA / CANCELADA");
-  assert.equal(sinalizacao({ status: "PROGRAMADA", statusProprio: sp, tecnica: "" }), "");
-  const idx = { trabalho: 0, status: 1, municipio: 2, prazo: 3, prioridade: 4, obs: 5, retro: 6, lv: 7, tecnica: 8 };
-  const L = (t, st, prazo, tec = "") => [t, st, "X", prazo, "F", "", "", "", tec];
+  assert.equal(sinalizacao({ status: "CANCELADA", statusProprio: sp, cliente: "FULANO", tecnica: "FORA DA TÉCNICA" }), "FORA DA TÉCNICA / CANCELADA");
+  assert.equal(sinalizacao({ status: "PROGRAMADA", statusProprio: sp, cliente: "FULANO", tecnica: "" }), "");
+  const idx = { trabalho: 0, status: 1, municipio: 2, prazo: 3, prioridade: 4, obs: 5, retro: 6, lv: 7, tecnica: 8, cliente: 9 };
+  const L = (t, st, prazo, tec = "") => [t, st, "X", prazo, "F", "", "", "", tec, "FULANO"];
   const r = montarCronograma({
     carteira: { rows: [L(1, "CANCELADA", HOJE - 9, "FORA DA TÉCNICA"), L(2, "PROGRAMADA", HOJE - 9, "FORA DA TÉCNICA"), L(3, "PARALISADA", HOJE), L(4, "PROGRAMADA", HOJE)], idx },
     planoIdx: new Map(), manual: new Map(), hoje: HOJE, prefixoConcluido: "CONC", statusProprio: sp,

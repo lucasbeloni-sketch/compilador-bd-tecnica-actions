@@ -163,8 +163,8 @@ P Polidrill, I escavacao/implantacao, IL implantacao+lancamento, L lancamento de
 - PARCIAL (< 90%, ou CONCLUSAO realizada com outro dia programado depois na mesma obra): sufixo
   U+200C -> letra ambar em fundo amarelo claro (`RIGHT(H6;1)=UNICHAR(8204)`).
 - SINALIZAÇÃO (coluna L da Cronograma_Obras, G do Gantt; sinalizadas vao pro fim da lista na ordem
-  Interesse ENEL, Paralisada, Cancelada): INTERESSE ENEL (OBSERVAÇÕES OBRA da
-  carteira; prazo simbolico, fora do indicador) e PARALISADA/CANCELADA (status). TRABALHO pintado:
+  Interesse ENEL, Paralisada, Cancelada): INTERESSE ENEL (CLIENTE da carteira
+  vazio ou ENEL DISTRIBUIÇÃO CEARÁ; prazo simbolico, fora do indicador) e PARALISADA/CANCELADA (status). TRABALHO pintado:
   azul = Interesse ENEL, cinza = paralisada, cinza escuro riscado = cancelada. FORA DA TÉCNICA (APTA? da carteira) vem
   primeiro no texto ("FORA DA TÉCNICA / CANCELADA"); sozinha, fica laranja e entra no grupo do Interesse ENEL.
 - Dia com varias equipes: frustrado so se todas frustraram. Frustrada vai com espaco no fim ("C ") ->

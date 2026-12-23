@@ -225,7 +225,7 @@
         "supervisor": "Supervisor",
         "valor": "VR_MAO_DE_OBRA",
         "obs": "OBSERVAÇÕES PLANEJAMENTO",
-        "obsObra": "OBSERVAÇÕES OBRA",
+        "cliente": "CLIENTE",
         "tecnica": "APTA?",
         "solo": "SOLO",
         "poda": "Poda",

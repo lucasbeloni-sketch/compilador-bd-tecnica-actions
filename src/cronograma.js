@@ -187,10 +187,15 @@ function situacao({ prev, prazo, hoje, status = "", statusProprio = [], concluid
 }
 
 const SINAL_ENEL = "INTERESSE ENEL";
-function sinalizacao({ obsObra, status, statusProprio = [], tecnica }) {
+// Obra de interesse da ENEL: CLIENTE vazio ou a propria distribuidora (ignora acento, caixa e espacos).
+const semAcento = (v) => normHeader(v).normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const CLIENTE_ENEL = semAcento("ENEL DISTRIBUIÇÃO CEARÁ");
+const interesseEnel = (cliente) => ["", CLIENTE_ENEL].includes(semAcento(cliente));
+
+function sinalizacao({ cliente, status, statusProprio = [], tecnica }) {
   const out = [];
   if (normHeader(tecnica) === normHeader(FORA_TECNICA)) out.push(FORA_TECNICA);
-  if (/INTERESSE\s*ENEL/.test(normHeader(obsObra))) out.push(SINAL_ENEL);
+  if (interesseEnel(cliente)) out.push(SINAL_ENEL);
   const st = normHeader(status);
   if (st && statusProprio.map(normHeader).includes(st)) out.push(String(status).trim().toUpperCase());
   return out.join(" / ");
@@ -214,7 +219,7 @@ const COLUNAS = [
   { h: "SITUAÇÃO" },
   { h: "RECURSO NECESSÁRIO" },
   { h: "OBSERVAÇÕES", manual: true },
-  // INTERESSE ENEL (OBSERVAÇÕES OBRA da carteira: prazo simbolico, fora do indicador) e
+  // INTERESSE ENEL (CLIENTE da carteira vazio ou ENEL: prazo simbolico, fora do indicador) e
   // PARALISADA/CANCELADA (status); FORA DA TÉCNICA (coluna APTA? da carteira). Varios -> " / ".
   { h: "SINALIZAÇÃO" },
   { h: "ORIGEM DA PREVISÃO", manual: true },
@@ -252,7 +257,7 @@ function montarCronograma({ carteira, planoIdx, manual, hoje, janelaDias = 45, p
     const prevManual = m["ORIGEM DA PREVISÃO"] === ORIGEM_PLAN ? null : paraSerial(m["PREVISÃO DE CONCLUSÃO"]);
     const prev = p.conclusao !== null ? p.conclusao : prevManual;
     const obs = r[ix.obs] ?? "";
-    const sinal = sinalizacao({ obsObra: ix.obsObra === undefined ? "" : r[ix.obsObra], status: r[ix.status], statusProprio, tecnica: ix.tecnica === undefined ? "" : r[ix.tecnica] });
+    const sinal = sinalizacao({ cliente: r[ix.cliente], status: r[ix.status], statusProprio, tecnica: ix.tecnica === undefined ? "" : r[ix.tecnica] });
 
     const linha = {
       "TRABALHO": typeof r[ix.trabalho] === "number" ? r[ix.trabalho] : k,
