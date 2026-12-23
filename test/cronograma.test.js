@@ -139,7 +139,11 @@ test("montarCronograma: carteira inteira, ordem, previsao (programacao x manual)
   assert.equal(o3[col("SITUAÇÃO")], "CONCLUÍDA/ANEXADA");
   assert.equal(o3[col("DATA PRAZO")], HOJE - 10);
   assert.equal(o3[col("DIAS P/ PRAZO")], "");
-  assert.deepEqual(r.resumo, { total: 8, atrasadas: 2, aVencer: 4, semPrazo: 1, concluidas: 1 });
+// resumo do topo: so abertas com prazo ate hoje + 45 (fora: 3 concluida, 5 distante, 8 sem prazo)
+  const { total, atrasadas, vencem, semPrevisao, carteira, concluidas, limite, regularizacao } = r.resumo;
+  assert.deepEqual({ total, atrasadas, vencem, semPrevisao, carteira, concluidas }, { total: 5, atrasadas: 2, vencem: 3, semPrevisao: 2, carteira: 8, concluidas: 1 });
+  assert.equal(limite, HOJE + 45);
+  assert.equal(regularizacao, HOJE + 20);
 });
 
 test("codigoEtapa: etapas da Plan_Principal/Polidrill", () => {

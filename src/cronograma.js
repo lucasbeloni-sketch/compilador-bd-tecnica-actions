@@ -225,7 +225,7 @@ const MANUAIS = COLUNAS.filter((c) => c.manual).map((c) => c.h);
 // carteira: { rows, idx } (idx por nome logico); planoIdx = saida de indexarPlanos;
 // manual: Map TRABALHO -> { [header]: valor }.
 // Devolve tambem abertas = quantas linhas do inicio de rows nao sao concluidas (as que vao pro Gantt).
-function montarCronograma({ carteira, planoIdx, manual, hoje, prefixoConcluido, statusProprio = [] }) {
+function montarCronograma({ carteira, planoIdx, manual, hoje, janelaDias = 45, prefixoConcluido, statusProprio = [] }) {
   const pref = normHeader(prefixoConcluido);
   const ix = carteira.idx;
   const vistos = new Set();
@@ -274,7 +274,7 @@ function montarCronograma({ carteira, planoIdx, manual, hoje, prefixoConcluido, 
       "ORIGEM DA PREVISÃO": p.conclusao !== null ? ORIGEM_PLAN : prevManual !== null ? ORIGEM_MANUAL : "",
       "1ª EXECUÇÃO": p.primeiraExec ?? "",
     };
-    itens.push({ prazo, k, linha, concluida, sinal });
+    itens.push({ prazo, k, linha, concluida, atrasada: !concluida && prazo !== null && prazo < hoje, prev, semPrev: linha["SITUAÇÃO"] === "SEM PREVISÃO", sinal });
   }
 
   // Normais, depois Interesse ENEL, Paralisada, Cancelada e, por ultimo, Concluidas; dentro do grupo,
@@ -283,13 +283,35 @@ function montarCronograma({ carteira, planoIdx, manual, hoje, prefixoConcluido, 
   itens.sort((a, b) => grupo(a) - grupo(b) || (a.prazo ?? 1e9) - (b.prazo ?? 1e9) || a.k.localeCompare(b.k));
   const rows = itens.map((it) => HEADER.map((h) => linha0(it.linha[h])));
 
-  const conta = (c) => itens.filter((i) => i.linha["CATEGORIA"] === c).length;
+  // Resumo do topo (linhas 1..4): so abertas atrasadas ou que vencem ate hoje + janelaDias. Nao filtra a lista.
+  const limite = hoje + janelaDias;
+  const recorte = itens.filter((i) => !i.concluida && i.prazo !== null && i.prazo <= limite);
+  const atrasadas = recorte.filter((i) => i.atrasada);
+  // Paralisada/cancelada sem previsao nao trava a data de regularizacao (situacao propria).
+  const semPrevAtrasadas = atrasadas.filter((i) => i.semPrev).length;
+  const comPrev = atrasadas.filter((i) => i.prev !== null);
+  const conta = (s) => recorte.filter((i) => i.linha["SITUAÇÃO"].startsWith(s)).length;
   const resumo = {
-    total: itens.length,
-    atrasadas: conta("ATRASADA"),
-    aVencer: conta("A VENCER"),
-    semPrazo: conta("SEM PRAZO"),
-    concluidas: conta("CONCLUÍDA"),
+    hoje,
+    limite,
+    total: recorte.length, // obras no recorte
+    carteira: itens.length,
+    concluidas: itens.filter((i) => i.concluida).length,
+    atrasadas: atrasadas.length,
+    vencem: recorte.length - atrasadas.length,
+    semPrevisao: conta("SEM PREVISÃO"),
+    vaoEstourar: conta("VAI ESTOURAR"),
+    previsaoVencida: conta("PREVISÃO VENCIDA"),
+    interesseEnel: recorte.filter((i) => i.sinal.includes(SINAL_ENEL)).length,
+    paralisadas: recorte.filter((i) => i.sinal.includes("PARALISADA")).length,
+    canceladas: recorte.filter((i) => i.sinal.includes("CANCELADA")).length,
+    regularizacao: semPrevAtrasadas
+      ? `Falta previsão em ${semPrevAtrasadas} obra(s)`
+      : comPrev.length
+        ? Math.max(...comPrev.map((i) => i.prev))
+        : atrasadas.length
+          ? "Sem previsão"
+          : "Sem atrasadas",
   };
   const abertas = itens.length - resumo.concluidas;
   // Manuais de obras que sairam da carteira: so pra log.
@@ -298,9 +320,24 @@ function montarCronograma({ carteira, planoIdx, manual, hoje, prefixoConcluido, 
 }
 const linha0 = (v) => (v === null || v === undefined ? "" : v);
 
-// Linhas 1..4 da aba (o cabecalho segue na linha 5, posicao que o BI ja le).
-function blocoTopo(carimbo) {
-  return [["Cronograma de obras: base completa da Carteira_Planejador"], ["Atualizado em", carimbo]];
+// Linhas 1..4 da aba (posicoes fixas, nao mudar). D2/F2 sao so informativos: o robo regrava a cada run.
+function blocoTopo(resumo, carimbo) {
+  const dias = resumo.limite - resumo.hoje;
+  return [
+    [`Cronograma de conclusão de obras: atrasadas e vencimento nos próximos ${dias} dias`],
+    [
+      "Atualizado em", carimbo, "Data base", resumo.hoje, "Limite", resumo.limite, "Obras no recorte", resumo.total,
+      "Interesse ENEL", resumo.interesseEnel, "Paralisadas", resumo.paralisadas, "Canceladas", resumo.canceladas,
+    ],
+    [
+      "Atrasadas", resumo.atrasadas,
+      "Vencem até o limite", resumo.vencem,
+      "Sem previsão", resumo.semPrevisao,
+      "Vão estourar o prazo", resumo.vaoEstourar,
+      "Regularização das atrasadas até", resumo.regularizacao,
+    ],
+    ["Previsão de conclusão conforme programação de execução. Dias negativos = dias de atraso."],
+  ];
 }
 
 // ----------------------------------------------------------------- I/O
@@ -384,12 +421,13 @@ async function atualizarCronograma(sheets, cfg, { dryRun, stampNow }) {
     planoIdx,
     manual,
     hoje,
+    janelaDias: Number(cc.janelaDias) || 45,
     prefixoConcluido: cc.prefixoConcluido,
     statusProprio: cc.statusSituacaoPropria || [],
   });
   console.log(
-    `[cronograma] ${resumo.total} obra(s) em ${serialParaTexto(hoje)}: ${resumo.atrasadas} atrasada(s), ${resumo.aVencer} a vencer, ` +
-      `${resumo.semPrazo} sem prazo, ${resumo.concluidas} concluida(s); ${manual.size} TRABALHO com dado manual.`
+    `[cronograma] ${resumo.carteira} obra(s), ${resumo.concluidas} concluida(s). Resumo ate ${serialParaTexto(resumo.limite)}: ${resumo.total} no recorte, ` +
+      `${resumo.atrasadas} atrasada(s), ${resumo.vencem} a vencer, ${resumo.semPrevisao} sem previsao; ${manual.size} TRABALHO com dado manual.`
   );
   if (duplicados.length) console.warn(`[cronograma] TRABALHO duplicado na carteira (vale a 1a linha): ${[...new Set(duplicados)].join(", ")}`);
   if (saidas.length) console.log(`[cronograma] sairam da carteira com dado manual (descartado): ${saidas.join(", ")}`);
@@ -428,7 +466,7 @@ async function atualizarCronograma(sheets, cfg, { dryRun, stampNow }) {
     { label: "cronograma-clear" }
   );
   const data = [
-    { range: `${a1}A1`, values: blocoTopo(carimbo) },
+    { range: `${a1}A1`, values: blocoTopo(resumo, carimbo) },
     { range: `${a1}A${cc.headerRow}`, values: [HEADER] },
   ];
   if (rows.length) data.push({ range: `${a1}A${cc.startRow}`, values: rows });
@@ -454,6 +492,9 @@ async function atualizarCronograma(sheets, cfg, { dryRun, stampNow }) {
         spreadsheetId: id,
         requestBody: {
           requests: [
+            fmt(1, 2, 3, 4, DATA),
+            fmt(1, 2, 5, 6, DATA),
+            fmt(2, 3, 9, 10, DATA), // J3 = regularizacao das atrasadas
             fmt(r0, r1, c("DATA PRAZO"), c("DATA PRAZO") + 1, DATA),
             fmt(r0, r1, c("DIAS P/ PRAZO"), c("DIAS P/ PRAZO") + 1, { type: "NUMBER", pattern: "0" }),
             fmt(r0, r1, c("PREVISÃO DE CONCLUSÃO"), c("PREVISÃO DE CONCLUSÃO") + 1, DATA),

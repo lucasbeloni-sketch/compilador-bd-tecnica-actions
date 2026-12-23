@@ -124,6 +124,8 @@ O BI depende do cabecalho na linha 5 e dos nomes das colunas: nao mudar sem comb
 - Escopo: carteira inteira (`Carteira_Planejador`), 1 linha por TRABALHO (duplicado: vale a 1a linha),
   sem data base nem limite. Ordem: normais, Interesse ENEL, paralisadas, canceladas, concluidas; em
   cada grupo por DATA PRAZO.
+- Linhas 1..4: resumo em posicoes FIXAS (nao mudar), so das abertas atrasadas ou que vencem ate hoje +
+  `janelaDias` (45). D2/F2 sao informativos (nao sao parametros) e nao filtram a lista.
 - CATEGORIA: CONCLUÍDA (status CONC*), SEM PRAZO, ATRASADA (prazo < hoje) ou A VENCER. Concluida: SITUAÇÃO
   = status, DIAS P/ PRAZO e RECURSO vazios.
 - Colunas: TRABALHO, CATEGORIA, STATUS, MUNICIPIO, TIPO DE PRIORIDADE, DATA PRAZO, DIAS P/ PRAZO,
